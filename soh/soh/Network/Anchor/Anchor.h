@@ -10,6 +10,7 @@
 #include <queue>
 #include <mutex>
 #include <vector>
+#include <chrono>
 
 extern "C" {
 #include "variables.h"
@@ -114,6 +115,12 @@ class Anchor : public Network {
     void HandlePacket_UpdateRoomState(nlohmann::json payload);
     void HandlePacket_UpdateTeamState(nlohmann::json payload);
 
+    // Dice rolls (see Packets/ChatMessage.cpp)
+    bool pendingDiceDeath = false;
+    std::chrono::steady_clock::time_point lastDiceRollTime{};
+    void HandleDiceCommand(const std::string& arg);
+    void ProcessPendingDiceDeath();
+
   public:
     uint32_t ownClientId;
     inline static const std::string clientVersion = (char*)gGitCommitHash;
@@ -161,6 +168,9 @@ class Anchor : public Network {
     uint32_t GetDummyPlayerClientId(const Actor* actor);
 
     void SendPacket_ChatMessage(const std::string& message);
+    bool HandleChatCommand(const std::string& message);
+    std::vector<std::string> GetMentionableNames();
+    void SendPacket_DiceRoll(uint32_t diceMax, uint32_t diceRoll);
     void SendPacket_ClearTeamState(std::string teamId);
     void SendPacket_DamagePlayer(u32 clientId, u8 damageEffect, u8 damage);
     void SendPacket_EntranceDiscovered(u16 entranceIndex);
@@ -182,6 +192,11 @@ class Anchor : public Network {
     void SendPacket_UpdateRoomState();
     void SendPacket_UpdateTeamState();
 };
+
+// Chat sounds (Packets/ChatMessage.cpp)
+extern const char* const ANCHOR_CHAT_PING_SFX_NAMES[];
+extern const int ANCHOR_CHAT_PING_SFX_COUNT;
+void AnchorChat_PlayPingSfx();
 
 typedef enum {
     // Starting at 5 to continue from the last value in the PlayerDamageResponseType enum

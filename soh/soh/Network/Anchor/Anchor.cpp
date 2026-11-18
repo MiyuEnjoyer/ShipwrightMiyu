@@ -24,6 +24,7 @@ void Anchor::Enable() {
 void Anchor::Disable() {
     Network::Disable();
 
+    pendingDiceDeath = false;
     clients.clear();
     RefreshClientActors();
 }

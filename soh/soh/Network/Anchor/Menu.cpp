@@ -249,6 +249,67 @@ void AnchorMainMenu(WidgetInfo& info) {
         .DefaultValue(false)
         .Tooltip("Show [HH:MM] in front of every chat message"));
 
+    UIWidgets::CVarCheckbox(
+    "Show Dice Rolls in Chat",
+    CVAR_REMOTE_ANCHOR("ChatShowRolls"),
+    UIWidgets::CheckboxOptions()
+        .Color(THEME_COLOR)
+        .DefaultValue(true)
+        .Tooltip("Show other players' /roll results (and play their sounds). Your own rolls always show.\n"
+                 "Tip: you can also right-click the chat window to toggle this and timestamps."));
+
+    UIWidgets::CVarSliderInt("Dice Sound Volume: %d %%", CVAR_REMOTE_ANCHOR("ChatCustomSfxVolume"),
+                             UIWidgets::IntSliderOptions()
+                                 .Min(0)
+                                 .Max(200)
+                                 .DefaultValue(100)
+                                 .ShowButtons(true)
+                                 .Format("")
+                                 .Color(THEME_COLOR)
+                                 .Tooltip("Volume of the special /roll sounds (1, 67, 69 and max rolls), "
+                                          "on top of the Master Volume setting"));
+
+    ImGui::Spacing();
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Ping Sound");
+    ImGui::SameLine();
+    {
+        int pingIndex = CVarGetInteger(CVAR_REMOTE_ANCHOR("ChatPingSfx"), 0);
+        if (pingIndex < 0 || pingIndex >= ANCHOR_CHAT_PING_SFX_COUNT) {
+            pingIndex = 0;
+        }
+
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
+        if (ImGui::Combo("##ChatPingSfx", &pingIndex, ANCHOR_CHAT_PING_SFX_NAMES, ANCHOR_CHAT_PING_SFX_COUNT)) {
+            CVarSetInteger(CVAR_REMOTE_ANCHOR("ChatPingSfx"), pingIndex);
+            Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Plays instead of the normal chat sound when someone @mentions you");
+        }
+
+        ImGui::SameLine();
+        ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.5f, 0.5f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+        const float btnSize = ImGui::GetFrameHeight();
+        if (ImGui::Button(ICON_FA_PLAY "##PreviewPingSfx", ImVec2(btnSize, btnSize))) {
+            AnchorChat_PlayPingSfx();
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Preview ping sound");
+        }
+        ImGui::PopStyleVar(2);
+    }
+
+    UIWidgets::CVarCheckbox(
+    "Ping Pop-ups",
+    CVAR_REMOTE_ANCHOR("ChatPingPopups"),
+    UIWidgets::CheckboxOptions()
+        .Color(THEME_COLOR)
+        .DefaultValue(true)
+        .Tooltip("When someone @mentions you while the chat window is closed, show the message as a pop-up"));
+
     if (!SohGui::mAnchorRoomWindow->IsVisible()) {
         SohGui::mAnchorRoomWindow->DrawElement();
     }
