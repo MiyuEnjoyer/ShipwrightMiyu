@@ -1696,6 +1696,10 @@ extern "C" void Graph_StartFrame() {
         }
 #endif
         case KbScancode::LUS_KB_TAB: {
+            // Don't toggle models while typing in a text box (e.g. Tab to complete a name in Anchor chat)
+            if (ImGui::GetIO().WantTextInput) {
+                break;
+            }
             if (CVarGetInteger(CVAR_SETTING("Mods.AlternateAssetsHotkey"), 1)) {
                 CVarSetInteger(CVAR_SETTING("AltAssets"), !CVarGetInteger(CVAR_SETTING("AltAssets"), 1));
             }

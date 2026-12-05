@@ -3,6 +3,7 @@
 #ifdef __cplusplus
 
 #include "soh/Network/Network.h"
+#include "soh/Network/Anchor/ChatLog.h"
 #include <libultraship/libultraship.h>
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <ship/window/gui/GuiWindow.h>
@@ -71,7 +72,11 @@ typedef struct {
     u8 showLocationsMode; // 0 = none, 1 = team, 2 = all
     u8 teleportMode;      // 0 = off, 1 = team, 2 = all
     u8 syncItemsAndFlags; // 0 = off, 1 = on
+    u8 diceCooldown;      // seconds between /roll uses
 } RoomState;
+
+#define ANCHOR_DICE_COOLDOWN_DEFAULT 3
+#define ANCHOR_DICE_COOLDOWN_MAX 60
 
 class Anchor : public Network {
   private:
@@ -170,6 +175,7 @@ class Anchor : public Network {
     void SendPacket_ChatMessage(const std::string& message);
     bool HandleChatCommand(const std::string& message);
     std::vector<std::string> GetMentionableNames();
+    int GetDiceCooldownSeconds();
     void SendPacket_DiceRoll(uint32_t diceMax, uint32_t diceRoll);
     void SendPacket_ClearTeamState(std::string teamId);
     void SendPacket_DamagePlayer(u32 clientId, u8 damageEffect, u8 damage);
@@ -228,12 +234,14 @@ class AnchorChatWindow : public Ship::GuiWindow {
     char mInputBuffer[512] = { 0 };
     std::vector<std::string> mSentHistory;
     int32_t mHistoryPos = -1;
+    ChatNameCompletion mNameCompletion;
     
     bool mRequestFocus = false;
     int mCaptureFrames = 0;
 
     static int InputTextCallback(ImGuiInputTextCallbackData* data);
     void HandleHistoryNavigation(ImGuiInputTextCallbackData* data, bool up);
+    void HandleNameCompletion(ImGuiInputTextCallbackData* data);
 };
 
 #endif // __cplusplus

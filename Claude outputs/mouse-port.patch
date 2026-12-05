@@ -1,0 +1,1658 @@
+diff --git a/mm/2s2h/BenGui/BenMenu.cpp b/mm/2s2h/BenGui/BenMenu.cpp
+index 53b9ef205..8d2b9bbe6 100644
+--- a/mm/2s2h/BenGui/BenMenu.cpp
++++ b/mm/2s2h/BenGui/BenMenu.cpp
+@@ -648,6 +648,22 @@ void BenMenu::AddSettings() {
+         .WindowName("2S2H Input Editor")
+         .Options(ButtonOptions().Tooltip("Enables the separate Bindings Window.").Size(Sizes::Inline));
+ 
++    AddWidget(path, "Mouse", WIDGET_SEPARATOR_TEXT);
++    AddWidget(path, "Mouse Enabled", WIDGET_CVAR_CHECKBOX)
++        .CVar("gSettings.EnableMouse")
++        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
++            "Enables Mouse Control options, including Free Look and first-person aiming."));
++    AddWidget(path, "Auto Capture Mouse Input", WIDGET_CVAR_CHECKBOX)
++        .CVar("gSettings.AutoCaptureMouse")
++        .Options(CheckboxOptions().Tooltip(
++            "When Mouse Controls are enabled, this toggles whether the program will automatically "
++            "hide the cursor and capture mouse input when closing the menu."));
++    AddWidget(path, "Force Mouse Capture on Startup", WIDGET_CVAR_CHECKBOX)
++        .CVar("gSettings.ForceMouseCaptureOnStartup")
++        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
++            "This toggles whether the program will automatically "
++            "hide the cursor and force capture mouse input when starting the game."));
++
+     path.sidebarName = "Overlay";
+     path.column = SECTION_COLUMN_1;
+     AddSidebarEntry("Settings", "Overlay", 2);
+@@ -797,7 +813,7 @@ void BenMenu::AddEnhancements() {
+                      .IsPercentage()
+                      .Min(0.01f)
+                      .Max(2.0f));
+-    AddWidget(path, "Gyro Aiming", WIDGET_CVAR_CHECKBOX)
++    AddWidget(path, "Gyro/Mouse Aiming", WIDGET_CVAR_CHECKBOX)
+         .CVar("gEnhancements.Camera.FirstPerson.GyroEnabled")
+         .Options(CheckboxOptions().Tooltip("Enables Gyro Aiming in First Person Mode."));
+     AddWidget(path, "Invert Gyro X Axis", WIDGET_CVAR_CHECKBOX)
+@@ -973,6 +989,12 @@ void BenMenu::AddEnhancements() {
+                      .IsPercentage()
+                      .Min(0.1f)
+                      .Max(3.0f));
++    AddWidget(path, "Disable Third Person Mouse Camera", WIDGET_CVAR_CHECKBOX)
++        .CVar("gEnhancements.Camera.Mouse.DisableThirdPerson")
++        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
++            "Prevents the mouse from moving the third-person camera, so only first-person aiming "
++            "responds to the mouse."))
++        .PreFunc([](WidgetInfo& info) { info.isHidden = mBenMenu->disabledMap.at(DISABLE_FOR_MOUSE_OFF).active; });
+ 
+     path = { "Enhancements", "Cheats", SECTION_COLUMN_1 };
+     AddSidebarEntry("Enhancements", "Cheats", 2);
+@@ -1116,15 +1138,35 @@ void BenMenu::AddEnhancements() {
+         .CVar("gEnhancements.PlayerActions.ArrowCycle")
+         .Options(CheckboxOptions().Tooltip(
+             "While aiming the bow, use R to cycle between Normal, Fire, Ice and Light arrows."));
++    AddWidget(path, "Invert Shield X Axis", WIDGET_CVAR_CHECKBOX)
++        .CVar("gEnhancements.Equipment.InvertShieldX")
++        .Options(CheckboxOptions().Tooltip("Invert the X axis while holding the shield."));
+     AddWidget(path, "Invert Shield Y Axis", WIDGET_CVAR_CHECKBOX)
+         .CVar("gEnhancements.Equipment.InvertShieldY")
+         .Options(CheckboxOptions().Tooltip(
+             "Invert the Y axis while holding the shield so that it moves up with the left stick."));
+-    AddWidget(path, "Great Fairy Sword B-Button Attack", WIDGET_CVAR_CHECKBOX)
+-        .CVar("gEnhancements.Equipment.GreatFairySwordBButton")
++    AddWidget(path, "Mouse Shielding Enabled", WIDGET_CVAR_CHECKBOX)
++        .CVar("gEnhancements.Equipment.MouseShielding.Enable")
++        .PreFunc([](WidgetInfo& info) { info.isHidden = mBenMenu->disabledMap.at(DISABLE_FOR_MOUSE_OFF).active; })
++        .Options(CheckboxOptions().DefaultValue(false).Tooltip("Enables Shield Control with Mouse."));
++    AddWidget(path, "Mouse Shielding Rotates Camera", WIDGET_CVAR_CHECKBOX)
++        .CVar("gEnhancements.Equipment.MouseShielding.CameraControl")
++        .PreFunc([](WidgetInfo& info) {
++            info.isHidden = mBenMenu->disabledMap.at(DISABLE_FOR_MOUSE_OFF).active ||
++                            !CVarGetInteger("gEnhancements.Equipment.MouseShielding.Enable", 0);
++        })
++        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
++            "Enables camera movement in Shield Control when controlling with Mouse."));
++    AddWidget(path, "Mouse Quickspin", WIDGET_CVAR_CHECKBOX)
++        .CVar("gEnhancements.Equipment.MouseQuickspin.Enable")
++        .PreFunc([](WidgetInfo& info) { info.isHidden = mBenMenu->disabledMap.at(DISABLE_FOR_MOUSE_OFF).active; })
++        .Options(CheckboxOptions().DefaultValue(false).Tooltip("Allows to perform Spin Attack with Mouse."
++                                                               "Requires precise enough circular movement."));
++    AddWidget(path, "Active Item on B", WIDGET_CVAR_CHECKBOX)
++        .CVar("gEnhancements.Equipment.ActiveItemOnB")
+         .Options(CheckboxOptions().Tooltip(
+-            "When the Great Fairy's Sword is held, pressing B attacks with it instead of drawing "
+-            "your equipped sword. The sword can still be put away with A as normal."));
++            "Press B to use the item currently held by Link (Bow, Hookshot, Great Fairy's Sword and Deku Stick). "
++            "Second press on item unequips it."));
+ 
+     path.column = SECTION_COLUMN_2;
+     AddWidget(path, "Modes", WIDGET_SEPARATOR_TEXT);
+@@ -2266,6 +2308,12 @@ void BenMenu::InitElement() {
+         { DISABLE_FOR_FREE_LOOK_OFF,
+           { [](disabledInfo& info) -> bool { return !CVarGetInteger("gEnhancements.Camera.FreeLook.Enable", 0); },
+             "Free Look is Disabled" } },
++        { DISABLE_FOR_MOUSE_ON,
++          { [](disabledInfo& info) -> bool { return CVarGetInteger("gSettings.EnableMouse", 0); },
++            "Mouse is Enabled" } },
++        { DISABLE_FOR_MOUSE_OFF,
++          { [](disabledInfo& info) -> bool { return !CVarGetInteger("gSettings.EnableMouse", 0); },
++            "Mouse is Disabled" } },
+         { DISABLE_FOR_GYRO_OFF,
+           { [](disabledInfo& info) -> bool {
+                return !CVarGetInteger("gEnhancements.Camera.FirstPerson.GyroEnabled", 0);
+@@ -2375,4 +2423,21 @@ void BenMenu::Draw() {
+ void BenMenu::DrawElement() {
+     Ship::Menu::DrawElement();
+ }
++
++void BenMenu::SetVisibility(bool visible) {
++    bool wasVisible = IsVisible();
++    Ship::Menu::SetVisibility(visible);
++
++    static bool captureBuffer = false;
++    if (wasVisible == visible) {
++        return;
++    }
++    std::shared_ptr<Ship::Window> window = Ship::Context::GetRawInstance()->GetWindow();
++    if (visible) {
++        captureBuffer = window->IsMouseCaptured();
++        window->SetMouseCapture(false);
++    } else {
++        window->SetMouseCapture(captureBuffer);
++    }
++};
+ } // namespace BenGui
+diff --git a/mm/2s2h/BenGui/BenMenu.h b/mm/2s2h/BenGui/BenMenu.h
+index afffa8c91..eeb98f36d 100644
+--- a/mm/2s2h/BenGui/BenMenu.h
++++ b/mm/2s2h/BenGui/BenMenu.h
+@@ -27,6 +27,9 @@ class BenMenu : public Ship::Menu {
+ 
+   private:
+     bool mMenuElementsInitialized = false;
++
++  protected:
++    void SetVisibility(bool visible) override;
+ };
+ } // namespace BenGui
+ 
+diff --git a/mm/2s2h/BenGui/LocalMouseStateManager.cpp b/mm/2s2h/BenGui/LocalMouseStateManager.cpp
+new file mode 100644
+index 000000000..cd778f13c
+--- /dev/null
++++ b/mm/2s2h/BenGui/LocalMouseStateManager.cpp
+@@ -0,0 +1,17 @@
++#include "LocalMouseStateManager.h"
++
++#include <fast/Fast3dWindow.h>
++#include "ship/Context.h"
++#include "MouseCapture.h"
++
++void LocalMouseStateManager::ToggleMouseCaptureOverride() {
++    Mouse_ForceToggleCapture();
++}
++
++void LocalMouseStateManager::UpdateMouseCapture() {
++    Mouse_UpdateCaptureByState();
++    auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetRawInstance()->GetWindow());
++    if (wnd->IsMouseCaptured()) {
++        ResetCursorVisibilityTimer();
++    }
++}
+diff --git a/mm/2s2h/BenGui/LocalMouseStateManager.h b/mm/2s2h/BenGui/LocalMouseStateManager.h
+new file mode 100644
+index 000000000..f0196670b
+--- /dev/null
++++ b/mm/2s2h/BenGui/LocalMouseStateManager.h
+@@ -0,0 +1,8 @@
++#pragma once
++
++#include <fast/FastMouseStateManager.h>
++
++class LocalMouseStateManager : public Fast::FastMouseStateManager {
++    void ToggleMouseCaptureOverride() override;
++    void UpdateMouseCapture() override;
++};
+diff --git a/mm/2s2h/BenGui/MenuTypes.h b/mm/2s2h/BenGui/MenuTypes.h
+index b2aff14c9..a5af79046 100644
+--- a/mm/2s2h/BenGui/MenuTypes.h
++++ b/mm/2s2h/BenGui/MenuTypes.h
+@@ -11,6 +11,8 @@ typedef enum {
+     DISABLE_FOR_DEBUG_CAM_OFF,
+     DISABLE_FOR_FREE_LOOK_ON,
+     DISABLE_FOR_FREE_LOOK_OFF,
++    DISABLE_FOR_MOUSE_ON,
++    DISABLE_FOR_MOUSE_OFF,
+     DISABLE_FOR_GYRO_OFF,
+     DISABLE_FOR_GYRO_ON,
+     DISABLE_FOR_RIGHT_STICK_OFF,
+diff --git a/mm/2s2h/BenGui/MouseCapture.cpp b/mm/2s2h/BenGui/MouseCapture.cpp
+new file mode 100644
+index 000000000..1a69c17c9
+--- /dev/null
++++ b/mm/2s2h/BenGui/MouseCapture.cpp
+@@ -0,0 +1,133 @@
++#include "MouseCapture.h"
++
++#include "2s2h/Mouse.h"
++#include "ship/Context.h"
++#include "ShipInit.hpp"
++#include "GameInteractor/GameInteractor.h"
++#include "overlays/kaleido_scope/ovl_kaleido_scope/z_kaleido_scope.h"
++#include <libultraship/bridge/consolevariablebridge.h>
++
++typedef struct MouseCaptureGameState {
++    bool inKaleido;
++    bool gameStarted;
++    bool isCaptureForced;
++    bool forcedCaptureValue;
++} MouseCaptureGameState;
++
++static MouseCaptureGameState gameState = {};
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++void Mouse_SetForceCapture(bool isEnabled, bool value) {
++    gameState.isCaptureForced = isEnabled;
++    gameState.forcedCaptureValue = value;
++    Mouse_UpdateCaptureByState();
++}
++
++bool InferCaptureFromState(MouseCaptureGameState state) {
++    bool inBenMenu = Ship::Context::GetRawInstance()->GetWindow()->GetGui()->GetMenuOrMenubarVisible();
++
++    if (state.isCaptureForced) {
++        return state.forcedCaptureValue;
++    } else if (inBenMenu || state.inKaleido) {
++        return false;
++    } else if (!state.gameStarted) {
++        return false;
++    } else {
++        return true;
++    }
++}
++
++void HandleForcing() {
++    if (!gameState.isCaptureForced ||
++        !Ship::Context::GetRawInstance()->GetWindow()->GetMouseStateManager()->ShouldAutoCaptureMouse()) {
++        gameState.isCaptureForced = true;
++        gameState.forcedCaptureValue = !Ship::Context::GetRawInstance()->GetWindow()->IsMouseCaptured();
++        return;
++    }
++
++    // Detect if we are forcing the opposite of what the game state would normally dictate
++    MouseCaptureGameState unforcedState = gameState;
++    unforcedState.isCaptureForced = false;
++    bool isOppositeForced = (gameState.forcedCaptureValue == InferCaptureFromState(unforcedState));
++
++    if (isOppositeForced) {
++        gameState.forcedCaptureValue = !gameState.forcedCaptureValue;
++    } else {
++        gameState.isCaptureForced = false;
++    }
++}
++
++void Mouse_ForceToggleCapture() {
++    HandleForcing();
++    Mouse_UpdateCaptureByState();
++}
++
++void Mouse_UpdateCaptureByState() {
++    bool capture = InferCaptureFromState(gameState);
++
++    if (gameState.isCaptureForced ||
++        Ship::Context::GetRawInstance()->GetWindow()->GetMouseStateManager()->ShouldAutoCaptureMouse() || !capture) {
++        Ship::Context::GetRawInstance()->GetWindow()->SetMouseCapture(capture);
++    }
++}
++
++void HandleKaleidoCapture(PauseContext* pauseCtx) {
++    bool prev = gameState.inKaleido;
++    switch (pauseCtx->state) {
++        case PAUSE_STATE_MAIN: {
++            gameState.inKaleido = true;
++            break;
++        }
++        case PAUSE_STATE_UNPAUSE_SETUP: {
++            gameState.inKaleido = false;
++            break;
++        }
++    }
++
++    if (prev != gameState.inKaleido) {
++        Mouse_UpdateCaptureByState();
++
++        // makes cursor invisible when entering kaleido
++        if (gameState.inKaleido) {
++            auto wnd = Ship::Context::GetRawInstance()->GetWindow();
++            bool inBenMenu = wnd->GetGui()->GetMenuOrMenubarVisible();
++            if (!wnd->ShouldForceCursorVisibility() && !inBenMenu) {
++                wnd->SetCursorVisibility(false);
++            }
++        }
++    }
++}
++
++void RegisterMouseCaptureHooks() {
++    {
++        static bool autoCapture = false;
++        bool newAutoCapture =
++            CVarGetInteger("gSettings.EnableMouse", 0) && CVarGetInteger("gSettings.AutoCaptureMouse", 1);
++        if (autoCapture != newAutoCapture) {
++            autoCapture = newAutoCapture;
++            Ship::Context::GetRawInstance()->GetWindow()->SetAutoCaptureMouse(autoCapture);
++        }
++    }
++    COND_HOOK(OnKaleidoUpdate, true, HandleKaleidoCapture);
++    COND_HOOK(OnSaveLoad, true, [](s16 fileNum) {
++        gameState.gameStarted = true;
++        Mouse_UpdateCaptureByState();
++    });
++    COND_HOOK(OnConsoleLogoUpdate, true, []() {
++        if (gameState.gameStarted) {
++            gameState.gameStarted = false;
++            gameState.inKaleido = false;
++            Mouse_UpdateCaptureByState();
++        }
++    });
++}
++
++static RegisterShipInitFunc initFunc(RegisterMouseCaptureHooks,
++                                     { "gSettings.EnableMouse", "gSettings.AutoCaptureMouse" });
++
++#ifdef __cplusplus
++} // extern "C"
++#endif
+diff --git a/mm/2s2h/BenGui/MouseCapture.h b/mm/2s2h/BenGui/MouseCapture.h
+new file mode 100644
+index 000000000..2bc81042c
+--- /dev/null
++++ b/mm/2s2h/BenGui/MouseCapture.h
+@@ -0,0 +1,13 @@
++#pragma once
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++void Mouse_SetForceCapture(bool isEnabled, bool value);
++void Mouse_ForceToggleCapture();
++void Mouse_UpdateCaptureByState();
++
++#ifdef __cplusplus
++} // extern "C"
++#endif
+diff --git a/mm/2s2h/BenPort.cpp b/mm/2s2h/BenPort.cpp
+index 418d02214..25abceb61 100644
+--- a/mm/2s2h/BenPort.cpp
++++ b/mm/2s2h/BenPort.cpp
+@@ -7,6 +7,7 @@
+ 
+ #include <ship/resource/ResourceManager.h>
+ #include <fast/Fast3dWindow.h>
++#include <fast/Fast3dGui.h>
+ #include <ship/resource/File.h>
+ #include <ship/window/Window.h>
+ 
+@@ -113,6 +114,8 @@
+ #include <ship/window/gui/resource/FontFactory.h>
+ #include "2s2h/Enhancements/Audio/AudioCollection.h"
+ #include "BenGui/BenInputEditorWindow.h"
++#include "BenGui/LocalMouseStateManager.h"
++#include "BenGui/MouseCapture.h"
+ 
+ OTRGlobals* OTRGlobals::Instance;
+ GameInteractor* GameInteractor::Instance;
+@@ -172,8 +175,9 @@ OTRGlobals::OTRGlobals() {
+     context->InitConsole();
+ 
+     auto benInputEditorWindow = std::make_shared<BenInputEditorWindow>("gWindows.BenInputEditor", "2S2H Input Editor");
+-    benFast3dWindow =
+-        std::make_shared<Fast::Fast3dWindow>(std::vector<std::shared_ptr<Ship::GuiWindow>>({ benInputEditorWindow }));
++    benFast3dWindow = std::make_shared<Fast::Fast3dWindow>(
++        std::make_shared<Fast::Fast3dGui>(std::vector<std::shared_ptr<Ship::GuiWindow>>({ benInputEditorWindow })),
++        std::make_shared<LocalMouseStateManager>());
+     context->InitWindow(benFast3dWindow);
+ 
+     BenGui::SetupMenu();
+@@ -629,6 +633,7 @@ void OTRGlobals::Initialize() {
+     context->GetWindow()->SetAutoCaptureMouse(CVarGetInteger("gSettings.EnableMouse", 0) &&
+                                               CVarGetInteger("gSettings.AutoCaptureMouse", 1));
+     context->GetWindow()->SetForceCursorVisibility(CVarGetInteger("gSettings.CursorVisibility", 0));
++    Mouse_SetForceCapture(CVarGetInteger("gSettings.ForceMouseCaptureOnStartup", 0), 1);
+ 
+     context->InitAudio({ .SampleRate = 32000, .SampleLength = 1024, .DesiredBuffered = 1680 });
+ 
+@@ -956,6 +961,7 @@ extern "C" void InitOTR(int argc, char* argv[]) {
+ 
+     std::shared_ptr<Ship::Config> conf = OTRGlobals::Instance->context->GetConfig();
+     conf->RegisterVersionUpdater(std::make_shared<Ben::ConfigVersion1Updater>());
++    conf->RegisterVersionUpdater(std::make_shared<Ben::ConfigVersion2Updater>());
+     conf->RunVersionUpdates();
+     Ship::Context::GetRawInstance()->GetConsoleVariables()->Save();
+ 
+diff --git a/mm/2s2h/Enhancements/Camera/FreeLook.cpp b/mm/2s2h/Enhancements/Camera/FreeLook.cpp
+index 13ea0c97c..65251a204 100644
+--- a/mm/2s2h/Enhancements/Camera/FreeLook.cpp
++++ b/mm/2s2h/Enhancements/Camera/FreeLook.cpp
+@@ -2,6 +2,8 @@
+ #include "2s2h/GameInteractor/GameInteractor.h"
+ #include "2s2h/ShipInit.hpp"
+ #include "CameraUtils.h"
++#include "2s2h/Mouse.h"
++#include "2s2h/Enhancements/Controls/Mouse/MouseShieldAim.h"
+ 
+ extern "C" {
+ #include "macros.h"
+@@ -95,13 +97,34 @@ bool Camera_FreeLook(Camera* camera) {
+ 
+     Camera_ResetActionFuncState(camera, camera->mode);
+ 
+-    f32 yawDiff = -sCamPlayState->state.input[0].cur.right_stick_x * 10.0f *
+-                  (CVarGetFloat("gEnhancements.Camera.RightStick.CameraSensitivity.X", 1.0f));
+-    f32 pitchDiff = sCamPlayState->state.input[0].cur.right_stick_y * 10.0f *
+-                    (CVarGetFloat("gEnhancements.Camera.RightStick.CameraSensitivity.Y", 1.0f));
++    f32 yawDiff = -sCamPlayState->state.input[0].cur.right_stick_x * 10.0f;
++    f32 pitchDiff = sCamPlayState->state.input[0].cur.right_stick_y * 10.0f;
+ 
+-    yaw += yawDiff * GameInteractor_InvertControl(GI_INVERT_CAMERA_RIGHT_STICK_X);
+-    pitch += pitchDiff * -GameInteractor_InvertControl(GI_INVERT_CAMERA_RIGHT_STICK_Y);
++    // Disable mouse camera control when holding up a shield
++    bool mouseEnabled = Mouse_IsCaptured() && CVarGetInteger("gSettings.EnableMouse", 0);
++    bool inShieldingState = player->stateFlags1 & PLAYER_STATE1_400000;
++    bool mouseShieldingEnabled = CVarGetInteger("gEnhancements.Equipment.MouseShielding.Enable", 0);
++    bool mouseShieldingCameraControl = CVarGetInteger("gEnhancements.Equipment.MouseShielding.CameraControl", 1);
++    if (mouseEnabled &&
++        !(mouseShieldingEnabled && !mouseShieldingCameraControl && inShieldingState && player->focusActor == NULL) &&
++        !CVarGetInteger("gEnhancements.Camera.Mouse.DisableThirdPerson", 0)) {
++        MouseCoords mouseDelta = Mouse_GetDelta();
++        yawDiff -= mouseDelta.x * 40.0f;
++        pitchDiff -= mouseDelta.y * 40.0f;
++    }
++
++    yawDiff *= CVarGetFloat("gEnhancements.Camera.RightStick.CameraSensitivity.X", 1.0f) *
++               GameInteractor_InvertControl(GI_INVERT_CAMERA_RIGHT_STICK_X);
++    pitchDiff *= CVarGetFloat("gEnhancements.Camera.RightStick.CameraSensitivity.Y", 1.0f) *
++                 -GameInteractor_InvertControl(GI_INVERT_CAMERA_RIGHT_STICK_Y);
++
++    yaw += yawDiff;
++    pitch += pitchDiff;
++
++    if (mouseEnabled && mouseShieldingEnabled && mouseShieldingCameraControl && inShieldingState &&
++        player->focusActor == NULL) {
++        HandleShieldCameraControl(camera, (s16)yaw);
++    }
+ 
+     s16 maxPitch = DEG_TO_BINANG(CVarGetFloat("gEnhancements.Camera.FreeLook.MaxPitch", 72.0f));
+     s16 minPitch = DEG_TO_BINANG(CVarGetFloat("gEnhancements.Camera.FreeLook.MinPitch", -49.0f));
+@@ -114,6 +137,7 @@ bool Camera_FreeLook(Camera* camera) {
+     }
+ 
+     f32 distTarget = CVarGetInteger("gEnhancements.Camera.FreeLook.MaxCameraDistance", roData->unk_04);
++    // TODO: try with different transition
+     f32 transitionSpeed = CVarGetInteger("gEnhancements.Camera.FreeLook.TransitionSpeed", 25);
+     // Smooth step camera away to max camera distance. Camera collision is calculated later
+     camera->dist = Camera_ScaledStepToCeilF(distTarget, camera->dist,
+@@ -151,11 +175,33 @@ bool Camera_FreeLook(Camera* camera) {
+ }
+ 
+ bool Camera_CanFreeLook(Camera* camera) {
+-    f32 camX = sCamPlayState->state.input[0].cur.right_stick_x * 10.0f;
+-    f32 camY = sCamPlayState->state.input[0].cur.right_stick_y * 10.0f;
+-    if (!sCanFreeLook && (fabsf(camX) >= 15.0f || fabsf(camY) >= 15.0f)) {
+-        sCanFreeLook = true;
++    if (!sCanFreeLook && Mouse_IsCaptured() && CVarGetInteger("gSettings.EnableMouse", 0) &&
++        !CVarGetInteger("gEnhancements.Camera.Mouse.DisableThirdPerson", 0)) {
++        MouseCoords mouseDelta = Mouse_GetDelta();
++        Player* player = GET_PLAYER(gPlayState);
++        if (mouseDelta.x != 0 || mouseDelta.y != 0) {
++            // TODO: why auto? consider
++            if (player->autoLockOnActor == NULL) {
++                sCanFreeLook = true;
++            } else if (CVarGetInteger("gEnhancements.Camera.Mouse.ZTargetFreeLookEnabled", 1) &&
++                       (abs(mouseDelta.x) * CVarGetFloat("gEnhancements.Camera.RightStick.CameraSensitivity.X", 1.0f) >
++                            30.0f ||
++                        abs(mouseDelta.y) * CVarGetFloat("gEnhancements.Camera.RightStick.CameraSensitivity.Y", 1.0f) >
++                            30.0f)) {
++                sCanFreeLook = true;
++            }
++        }
+     }
++
++    if (!sCanFreeLook) {
++        f32 camX = sCamPlayState->state.input[0].cur.right_stick_x * 10.0f;
++        f32 camY = sCamPlayState->state.input[0].cur.right_stick_y * 10.0f;
++        if (fabsf(camX) >= 15.0f || fabsf(camY) >= 15.0f) {
++            sCanFreeLook = true;
++        }
++    }
++
++    // TODO: check persistent Z-target freelook variant
+     // Pressing Z will "Reset" Camera
+     if (CHECK_BTN_ALL(sCamPlayState->state.input[0].press.button, BTN_Z)) {
+         sCanFreeLook = false;
+diff --git a/mm/2s2h/Enhancements/Controls/Mouse/MouseDekuCharge.cpp b/mm/2s2h/Enhancements/Controls/Mouse/MouseDekuCharge.cpp
+new file mode 100644
+index 000000000..69aa6635e
+--- /dev/null
++++ b/mm/2s2h/Enhancements/Controls/Mouse/MouseDekuCharge.cpp
+@@ -0,0 +1,37 @@
++#include "2s2h/Mouse.h"
++
++#include "ShipInit.hpp"
++#include "GameInteractor/GameInteractor.h"
++#include "z64player.h"
++#include "functions.h"
++#include "macros.h"
++#include <libultraship/bridge/consolevariablebridge.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++static void HandleDekuCharge(Player* player) {
++    if (!Mouse_IsCaptured()) {
++        return;
++    }
++    MouseCoords d = Mouse_GetDelta();
++    if (d.x != 0) {
++        player->yaw -= (s16)(d.x * 40 * CVarGetFloat("gEnhancements.Camera.RightStick.CameraSensitivity.X", 1.0f) *
++                             GameInteractor_InvertControl(GI_INVERT_CAMERA_RIGHT_STICK_X));
++    }
++}
++
++void RegisterMouseDekuChargeHooks() {
++    COND_HOOK(OnPlayerDekuCharge,
++              CVarGetInteger("gSettings.EnableMouse", 0) &&
++                  !CVarGetInteger("gEnhancements.Camera.Mouse.DisableThirdPerson", 0),
++              HandleDekuCharge);
++}
++
++static RegisterShipInitFunc initFunc(RegisterMouseDekuChargeHooks,
++                                     { "gSettings.EnableMouse", "gEnhancements.Camera.Mouse.DisableThirdPerson" });
++
++#ifdef __cplusplus
++} // extern "C"
++#endif
+diff --git a/mm/2s2h/Enhancements/Controls/Mouse/MouseFirstPerson.cpp b/mm/2s2h/Enhancements/Controls/Mouse/MouseFirstPerson.cpp
+new file mode 100644
+index 000000000..5b2567052
+--- /dev/null
++++ b/mm/2s2h/Enhancements/Controls/Mouse/MouseFirstPerson.cpp
+@@ -0,0 +1,54 @@
++#include "2s2h/Mouse.h"
++
++#include "ShipInit.hpp"
++#include "GameInteractor/GameInteractor.h"
++#include "z64player.h"
++#include "functions.h"
++#include "macros.h"
++#include <libultraship/bridge/consolevariablebridge.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++static void HandleTelescopeAim(s16* inputX, s16* inputY) {
++    if (!Mouse_IsCaptured()) {
++        return;
++    }
++    MouseCoords d = Mouse_GetDelta();
++    *inputX -= (s16)(d.x * 12.0f * CVarGetFloat("gEnhancements.Camera.FirstPerson.GyroSensitivityX", 1.0f));
++    *inputY += (s16)(d.y * 12.0f * CVarGetFloat("gEnhancements.Camera.FirstPerson.GyroSensitivityY", 1.0f));
++}
++
++static void HandleOvershoulderAim(bool* should, Player* player) {
++    if (!Mouse_IsCaptured()) {
++        return;
++    }
++    MouseCoords d = Mouse_GetDelta();
++    if (d.y != 0) {
++        // FIXME: to remove? Why was it there?
++        // player->actor.focus.rot.x += d.y * 8;
++        f32 yBuf = d.y * 12.0f * CVarGetFloat("gEnhancements.Camera.FirstPerson.GyroSensitivityY", 1.0f);
++        yBuf *= -GameInteractor_InvertControl(GI_INVERT_FIRST_PERSON_GYRO_Y);
++        player->actor.focus.rot.x = CLAMP(player->actor.focus.rot.x - (s16)yBuf, -60 * 240, 60 * 240);
++        *should = false;
++    }
++}
++
++void RegisterMouseFirstPersonHooks() {
++    COND_HOOK(OnPlayerTelescopeAim,
++              CVarGetInteger("gSettings.EnableMouse", 0) &&
++                  CVarGetInteger("gEnhancements.Camera.FirstPerson.GyroEnabled", 0),
++              HandleTelescopeAim);
++    COND_VB_SHOULD(VB_SHOULD_OVERSHOULDER_AIM,
++                   CVarGetInteger("gSettings.EnableMouse", 0) &&
++                       CVarGetInteger("gEnhancements.Camera.FirstPerson.GyroEnabled", 0),
++                   { HandleOvershoulderAim(should, va_arg(args, Player*)); });
++}
++
++static RegisterShipInitFunc initFunc(RegisterMouseFirstPersonHooks,
++                                     { "gSettings.EnableMouse", "gEnhancements.Camera.FirstPerson.GyroEnabled" });
++
++#ifdef __cplusplus
++} // extern "C"
++#endif
+diff --git a/mm/2s2h/Enhancements/Controls/Mouse/MouseShieldAim.cpp b/mm/2s2h/Enhancements/Controls/Mouse/MouseShieldAim.cpp
+new file mode 100644
+index 000000000..2d3245d01
+--- /dev/null
++++ b/mm/2s2h/Enhancements/Controls/Mouse/MouseShieldAim.cpp
+@@ -0,0 +1,89 @@
++#include "2s2h/Mouse.h"
++#include "MouseShieldAim.h"
++
++#include "ShipInit.hpp"
++#include "GameInteractor/GameInteractor.h"
++#include "z64player.h"
++#include "z64camera.h"
++#include "functions.h"
++#include "macros.h"
++#include <libultraship/bridge/consolevariablebridge.h>
++
++static bool mPrevShieldHandled = false;
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++static void HandleShieldAim(Player* player, PlayState* play, f32* xStick, f32* yStick, bool* handled) {
++    if (!Mouse_IsCaptured()) {
++        *handled = mPrevShieldHandled = false;
++        return;
++    }
++
++    MouseCoords mouseDelta = Mouse_GetDelta();
++    bool hasDelta = (mouseDelta.x != 0 || mouseDelta.y != 0);
++
++    if (!hasDelta) {
++        *handled = mPrevShieldHandled = (mPrevShieldHandled && *xStick == 0 && *yStick == 0);
++        return;
++    }
++
++    bool hasFocusActor = (player->focusActor != NULL);
++    bool camRotate = CVarGetInteger("gEnhancements.Equipment.MouseShielding.CameraControl", 1) && !hasFocusActor;
++
++    if (camRotate) {
++        // Hook shield to camera view
++        Camera* camera = GET_ACTIVE_CAM(play);
++        VecGeo viewOffset = OLib_Vec3fDiffToVecGeo(&camera->at, &camera->eye);
++        s16 camYaw = viewOffset.yaw + 0x8000;
++        s16 camPitch = viewOffset.pitch;
++
++        player->actor.shape.rot.y = camYaw;
++        player->yaw = camYaw;
++        player->upperLimbRot.y = 0;
++        player->upperLimbRot.x = camPitch;
++    } else {
++        // Plain aim
++        f32 xDelta = ((f32)mouseDelta.x) * 60 *
++                     CVarGetFloat("gEnhancements.Camera.FirstPerson.GyroSensitivityX", 1.0f) *
++                     GameInteractor_InvertControl(GI_INVERT_SHIELD_X);
++        f32 yDelta = -((f32)mouseDelta.y) * 60 *
++                     CVarGetFloat("gEnhancements.Camera.FirstPerson.GyroSensitivityY", 1.0f) *
++                     GameInteractor_InvertControl(GI_INVERT_SHIELD_Y);
++
++        s16 rotYTarget = CLAMP(player->upperLimbRot.y + (s16)xDelta, -60 * 120, 60 * 120);
++        s16 rotXTarget = CLAMP(player->upperLimbRot.x + (s16)yDelta, -60 * 180, 0xDAC);
++
++        player->upperLimbRot.y = rotYTarget;
++        player->upperLimbRot.x = rotXTarget;
++    }
++    *handled = mPrevShieldHandled = true;
++}
++
++void HandleShieldCameraControl(Camera* camera, s16 viewYaw) {
++    if (!mPrevShieldHandled || !CVarGetInteger("gEnhancements.Equipment.MouseShielding.CameraControl", 1)) {
++        return;
++    }
++
++    f32 shoulderOffset = CVarGetFloat("gEnhancements.Mouse.Shielding.ShoulderOffset", -12.0f);
++    VecGeo lateral = { .r = shoulderOffset, .pitch = 0, .yaw = viewYaw + 0x4000 };
++    Vec3f offset = OLib_VecGeoToVec3f(&lateral);
++
++    camera->at.x += offset.x;
++    camera->at.z += offset.z;
++}
++
++void RegisterMouseShieldHooks() {
++    COND_HOOK(OnPlayerShieldControl,
++              CVarGetInteger("gSettings.EnableMouse", 0) &&
++                  CVarGetInteger("gEnhancements.Equipment.MouseShielding.Enable", 0),
++              HandleShieldAim);
++}
++
++static RegisterShipInitFunc initFunc(RegisterMouseShieldHooks,
++                                     { "gSettings.EnableMouse", "gEnhancements.Equipment.MouseShielding.Enable" });
++
++#ifdef __cplusplus
++} // extern "C"
++#endif
+diff --git a/mm/2s2h/Enhancements/Controls/Mouse/MouseShieldAim.h b/mm/2s2h/Enhancements/Controls/Mouse/MouseShieldAim.h
+new file mode 100644
+index 000000000..704a677e4
+--- /dev/null
++++ b/mm/2s2h/Enhancements/Controls/Mouse/MouseShieldAim.h
+@@ -0,0 +1,13 @@
++#pragma once
++
++#include "z64camera.h"
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++void HandleShieldCameraControl(Camera* camera, s16 viewYaw);
++
++#ifdef __cplusplus
++} // extern "C"
++#endif
+diff --git a/mm/2s2h/Enhancements/Controls/Mouse/Quickspin.cpp b/mm/2s2h/Enhancements/Controls/Mouse/Quickspin.cpp
+new file mode 100644
+index 000000000..c30f3932b
+--- /dev/null
++++ b/mm/2s2h/Enhancements/Controls/Mouse/Quickspin.cpp
+@@ -0,0 +1,169 @@
++#define _USE_MATH_DEFINES
++
++#include <libultraship/bridge/consolevariablebridge.h>
++#include <math.h>
++
++#include "GameInteractor/GameInteractor.h"
++#include "ShipInit.hpp"
++#include "2s2h/Mouse.h"
++
++// Algorithm Overview:
++// 1. Cross products filter: Checks for consistent curvature (filters straight lines)
++// 2. Angle step validation: Rejects direction reversals (filters zigzag patterns)
++// 3. Size validation: Ensures gesture has sufficient magnitude (filters tiny circles)
++// 4. Rotation validation: Ensures sufficient angular change (filters partial circles)
++//
++// Parameter Relationships:
++// - Base window size determines detection window duration
++// - Consistency ratio determines how many frames must show valid curvature
++// - Rotation threshold scales with window size (larger window = more rotation expected)
++// - Displacement threshold scales with base size (larger gestures = bigger movements)
++
++#define MOUSE_ENABLED (Mouse_IsCaptured() && CVarGetInteger("gSettings.EnableMouse", 0))
++#define SENSE_X CVarGetFloat("gEnhancements.Camera.RightStick.CameraSensitivity.X", 1.0f)
++#define SENSE_Y CVarGetFloat("gEnhancements.Camera.RightStick.CameraSensitivity.Y", 1.0f)
++
++// Base parameters (tune these)
++#define QS_WINDOW_SIZE 6          // Number of frames to analyze
++#define QS_CONSISTENCY_RATIO 0.6f // Ratio of frames needed with consistent curvature (60%)
++#define QS_MIN_CONSISTENT_CROSSES ((s32)(QS_WINDOW_SIZE * QS_CONSISTENCY_RATIO))
++
++#define QS_ROTATION_COVERAGE 0.75f // Fraction of full circle needed (75% = 270deg)
++#define QS_MIN_STEP_FRACTION 0.20f // Min step = fraction of avg step (filters jitter)
++#define QS_MAX_STEP_FRACTION 3.2f  // Max step = factor * avg step (filters reversals)
++#define QS_MIN_ROTATION_RAD (QS_ROTATION_COVERAGE * 2.0f * M_PI)
++#define QS_AVG_STEP_RAD (QS_MIN_ROTATION_RAD / QS_WINDOW_SIZE)
++#define QS_MIN_ANGLE_STEP_RAD (QS_AVG_STEP_RAD * QS_MIN_STEP_FRACTION)
++#define QS_MAX_ANGLE_STEP_RAD (QS_AVG_STEP_RAD * QS_MAX_STEP_FRACTION)
++
++#define QS_BASE_DISPLACEMENT 150.0f // Base displacement threshold in pixels
++#define QS_CROSS_MAG_FACTOR 0.003f  // Cross threshold = displacement^2 * factor
++#define QS_MIN_DISPLACEMENT (QS_BASE_DISPLACEMENT * (SENSE_X + SENSE_Y) * 0.5f)
++#define QS_CROSS_MAG_THRESHOLD (QS_MIN_DISPLACEMENT * QS_MIN_DISPLACEMENT * QS_CROSS_MAG_FACTOR)
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++static f32 deltaX[QS_WINDOW_SIZE] = {};
++static f32 deltaY[QS_WINDOW_SIZE] = {};
++static u8 writeIndex = 0;
++static u8 sampleCount = 0;
++
++static f32 normalizeAngleRad(f32 angleRad) {
++    while (angleRad > M_PI) {
++        angleRad -= 2 * M_PI;
++    }
++    while (angleRad < -M_PI) {
++        angleRad += 2 * M_PI;
++    }
++    return angleRad;
++}
++
++void CollectMouseVelocity(Input* input) {
++    MouseCoords d = Mouse_GetDelta();
++
++    deltaX[writeIndex] = d.x;
++    deltaY[writeIndex] = d.y;
++
++    writeIndex = (writeIndex + 1) % QS_WINDOW_SIZE;
++    if (sampleCount < QS_WINDOW_SIZE) {
++        sampleCount++;
++    }
++}
++
++bool DetectQuickspin(bool* should, s8* controlAngles) {
++    (void)controlAngles;
++
++    if (!MOUSE_ENABLED || sampleCount < QS_WINDOW_SIZE) {
++        return *should = false;
++    }
++
++    // Validation counters
++    s32 positiveCrosses = 0;
++    s32 negativeCrosses = 0;
++    f32 totalRotation = 0;
++    s32 rotationSign = 0;
++    f32 prevAngle = NAN;
++    f32 maxDisplacement = 0;
++
++    // Analyze consecutive frame pairs in the window
++    for (s32 i = 0; i < QS_WINDOW_SIZE; i++) {
++        s32 idx0 = (writeIndex + i) % QS_WINDOW_SIZE;
++        s32 idx1 = (writeIndex + i + 1) % QS_WINDOW_SIZE;
++
++        f32 d1x = deltaX[idx0];
++        f32 d1y = deltaY[idx0];
++        f32 d2x = deltaX[idx1];
++        f32 d2y = deltaY[idx1];
++
++        // Check 1: Cross product curvature validation
++        // Cross product sign indicates turn direction; magnitude indicates sharpness
++        f32 cross = d1x * d2y - d1y * d2x;
++        if (fabsf(cross) >= QS_CROSS_MAG_THRESHOLD) {
++            if (cross > 0) {
++                positiveCrosses++;
++            } else {
++                negativeCrosses++;
++            }
++        }
++
++        // Track displacement magnitude for size validation
++        f32 speed = sqrtf(d1x * d1x + d1y * d1y);
++        if (speed > maxDisplacement) {
++            maxDisplacement = speed;
++        }
++
++        // Check 2: Angle step validation (smooth rotation check)
++        if (speed > 0) {
++            f32 angle = atan2f(d1y, d1x);
++
++            if (!isnan(prevAngle)) {
++                f32 step = normalizeAngleRad(angle - prevAngle);
++                // Reject if step is too large (direction reversal instead of smooth turn)
++                if (fabsf(step) > QS_MAX_ANGLE_STEP_RAD) {
++                    return *should = false;
++                }
++                // Accumulate steps in consistent direction
++                if (fabsf(step) >= QS_MIN_ANGLE_STEP_RAD) {
++                    if (rotationSign == 0) {
++                        rotationSign = (step > 0) ? 1 : -1;
++                    }
++                    if (step * rotationSign > 0) {
++                        totalRotation += step;
++                    }
++                }
++            }
++            prevAngle = angle;
++        }
++    }
++
++    // Final validation: all four checks must pass
++    s32 dominant = (positiveCrosses > negativeCrosses) ? positiveCrosses : negativeCrosses;
++
++    // Check 1: Sufficient consistent curvature
++    if (dominant < QS_MIN_CONSISTENT_CROSSES) {
++        return *should = false;
++    }
++
++    // Check 3: Sufficient gesture size
++    if (maxDisplacement < QS_MIN_DISPLACEMENT) {
++        return *should = false;
++    }
++
++    // Check 4: Sufficient total rotation
++    return *should = (fabsf(totalRotation) >= QS_MIN_ROTATION_RAD);
++}
++
++void RegisterQuickspinFunc() {
++    COND_VB_SHOULD(VB_SHOULD_QUICKSPIN, CVarGetInteger("gEnhancements.Equipment.MouseQuickspin.Enable", 0),
++                   { DetectQuickspin(should, va_arg(args, s8*)); });
++    COND_HOOK(OnPassPlayerInputs, CVarGetInteger("gEnhancements.Equipment.MouseQuickspin.Enable", 0),
++              CollectMouseVelocity);
++}
++
++static RegisterShipInitFunc initFunc(RegisterQuickspinFunc, { "gEnhancements.Equipment.MouseQuickspin.Enable" });
++
++#ifdef __cplusplus
++} // extern "C"
++#endif
+diff --git a/mm/2s2h/Enhancements/Equipment/ActiveItemOnB.cpp b/mm/2s2h/Enhancements/Equipment/ActiveItemOnB.cpp
+new file mode 100644
+index 000000000..9eb4a3acf
+--- /dev/null
++++ b/mm/2s2h/Enhancements/Equipment/ActiveItemOnB.cpp
+@@ -0,0 +1,195 @@
++#include <libultraship/bridge/consolevariablebridge.h>
++#include "2s2h/GameInteractor/GameInteractor.h"
++#include "2s2h/ShipInit.hpp"
++
++#define CVAR_NAME "gEnhancements.Equipment.ActiveItemOnB"
++#define CVAR CVarGetInteger(CVAR_NAME, 0)
++
++extern "C" {
++#include "z64interface.h"
++#include "variables.h"
++
++void Player_UseItem(PlayState* play, Player* player, ItemId item);
++s32 Player_UpperAction_7(Player* thisx, PlayState* play);
++s32 Player_UpperAction_8(Player* thisx, PlayState* play);
++
++EquipSlot func_8082FDC4(void);
++DpadEquipSlot func_Dpad_8082FDC4(void);
++}
++
++#define CLICKED_BUTTON ((s32)func_8082FDC4())
++#define CLICKED_DPAD_BUTTON ((s32)func_Dpad_8082FDC4())
++
++void Player_PutAway(Player* player) {
++    if (player->heldItemAction > PLAYER_IA_LAST_USED) {
++        Player_UseItem(gPlayState, player, ITEM_NONE);
++    }
++}
++
++constexpr bool IsFirstPersonItem(ItemId item) {
++    return item == ITEM_BOW || item == ITEM_BOW_FIRE || item == ITEM_BOW_ICE || item == ITEM_BOW_LIGHT ||
++           item == ITEM_HOOKSHOT;
++}
++
++constexpr bool IsThirdPersonItem(ItemId item) {
++    return item == ITEM_DEKU_STICK || item == ITEM_SWORD_GREAT_FAIRY;
++}
++
++constexpr bool IsItemInScope(ItemId item) {
++    return IsFirstPersonItem(item) || IsThirdPersonItem(item);
++}
++
++constexpr bool PlayerHoldsItem(Player* player) {
++    return (player->heldItemAction != PLAYER_IA_NONE && (ItemId)player->heldItemId != ITEM_NONE);
++}
++
++constexpr bool IsAiming(Player* player) {
++    // z-target check (including overshoulder, excluding target lock)
++    bool aimingBox = (player->unk_AA5 == PLAYER_UNKAA5_3);
++    bool transitionState = (player->unk_AA5 == PLAYER_UNKAA5_0);
++    bool itemDrawnInFirstPerson = (player->upperActionFunc == Player_UpperAction_7);
++    bool itemFire = (player->upperActionFunc == Player_UpperAction_8);
++    bool targetLock = (player->focusActor != NULL);
++    return ((aimingBox || (transitionState && (itemDrawnInFirstPerson || itemFire))) && !targetLock);
++}
++
++constexpr bool IsHoldingScoped(Player* player) {
++    return (PlayerHoldsItem(player) && (IsThirdPersonItem((ItemId)player->heldItemId) ||
++                                        (IsFirstPersonItem((ItemId)player->heldItemId) && IsAiming(player))));
++}
++
++// allows to temporary set used item to B button, so camera works correctly
++static struct ButtonState {
++    ItemId stored = ITEM_NONE;
++    ItemId override = ITEM_NONE;
++    bool frameOverridden = false;
++    char* iconOverride = NULL;
++} mBButtonState;
++
++static bool IsHeldItemClicked(ItemId heldItem, bool isDpad) {
++    if (!isDpad) {
++        s32 but = CLICKED_BUTTON;
++        if ((but == EQUIP_SLOT_C_LEFT || but == EQUIP_SLOT_C_DOWN || but == EQUIP_SLOT_C_RIGHT) &&
++            (ItemId)C_BTN_ITEM(but) == heldItem) {
++            return true;
++        }
++    } else {
++        s32 dpad = CLICKED_DPAD_BUTTON;
++        if (dpad > EQUIP_SLOT_D_NONE && dpad < EQUIP_SLOT_D_MAX && (ItemId)DPAD_BTN_ITEM(dpad) == heldItem) {
++            return true;
++        }
++    }
++    return false;
++}
++
++static void HandleGetItemOnButton(bool* should, EquipSlot slot, ItemId* pressedItem, bool isDpad) {
++    Player* player = GET_PLAYER(gPlayState);
++
++    if (player->transformation != PLAYER_FORM_HUMAN) {
++        return;
++    }
++
++    // Player is wearing a mask that changes the B button action
++    if (player->currentMask == PLAYER_MASK_BLAST || player->currentMask == PLAYER_MASK_BREMEN ||
++        player->currentMask == PLAYER_MASK_KAMARO) {
++        return;
++    }
++
++    ItemId heldItem = (ItemId)player->heldItemId;
++
++    if (!isDpad && slot == EQUIP_SLOT_B) {
++        if (IsHoldingScoped(player)) {
++            // fixes camera
++            if (IsFirstPersonItem(heldItem) && IsAiming(player)) {
++                ItemId current = (ItemId)BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B);
++                if (current != ITEM_NONE) {
++                    if (!IsItemInScope(current)) {
++                        mBButtonState.stored = current;
++                    }
++                    mBButtonState.frameOverridden = true;
++                    mBButtonState.override = heldItem;
++                    BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) = mBButtonState.override;
++                }
++            }
++
++            // actually shoots
++            *pressedItem = heldItem;
++        }
++    } else if (IsItemInScope(*pressedItem)) {
++        if (IsHoldingScoped(player) && heldItem == *pressedItem) {
++            // forces it to wait for exact click, not button hold
++            if (IsHeldItemClicked(heldItem, isDpad)) {
++                Player_PutAway(player);
++            }
++            *pressedItem = ITEM_NONE;
++        }
++    }
++}
++
++void UpdateBButtonView(Player* player) {
++    if (IsHoldingScoped(player)) {
++        char* icon = (char*)gItemIcons[(ItemId)player->heldItemId];
++        if (mBButtonState.iconOverride != icon) {
++            gPlayState->interfaceCtx.iconItemSegment[EQUIP_SLOT_B] = icon;
++            mBButtonState.iconOverride = icon;
++        }
++    } else {
++        if (mBButtonState.iconOverride != NULL) {
++            Interface_LoadItemIcon(gPlayState, EQUIP_SLOT_B);
++            mBButtonState.iconOverride = NULL;
++        }
++    }
++}
++
++// keeps EQUIP_SLOT_B integrity
++void RestoreBButtonItem() {
++    if (!mBButtonState.frameOverridden) {
++        return;
++    }
++    auto* item = &BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B);
++
++    if (*item != mBButtonState.override && !IsItemInScope((ItemId)*item)) {
++        mBButtonState.stored = (ItemId)*item;
++    } else {
++        *item = mBButtonState.stored;
++    }
++    mBButtonState.frameOverridden = false;
++    mBButtonState.override = ITEM_NONE;
++}
++
++void PlayerUpdate(Actor* actor) {
++    Player* player = (Player*)actor;
++    UpdateBButtonView(player);
++    RestoreBButtonItem();
++}
++
++void CleanupBButtonSlot() {
++    if (mBButtonState.stored != ITEM_NONE && !CVAR) {
++        RestoreBButtonItem();
++        mBButtonState.stored = ITEM_NONE;
++    }
++
++    if (mBButtonState.iconOverride != NULL && gPlayState != NULL) {
++        Interface_LoadItemIcon(gPlayState, EQUIP_SLOT_B);
++    }
++    mBButtonState.iconOverride = NULL;
++}
++
++void RegisterActiveItemOnB() {
++    CleanupBButtonSlot();
++    COND_VB_SHOULD(VB_GET_ITEM_ON_BUTTON, CVAR, {
++        EquipSlot slot = (EquipSlot)va_arg(args, int);
++        ItemId* item = va_arg(args, ItemId*);
++        bool isDpad = (bool)va_arg(args, int);
++        HandleGetItemOnButton(should, slot, item, isDpad);
++    });
++    COND_VB_SHOULD(VB_EXIT_FIRST_PERSON_MODE_FROM_BUTTON, CVAR, {
++        Player* player = GET_PLAYER(gPlayState);
++        if ((ItemId)player->heldItemId == ITEM_HOOKSHOT && CLICKED_BUTTON == EQUIP_SLOT_B) {
++            *should = false;
++        }
++    });
++    COND_ID_HOOK(OnActorUpdate, ACTOR_PLAYER, CVAR, PlayerUpdate);
++}
++
++static RegisterShipInitFunc initFunc(RegisterActiveItemOnB, { CVAR_NAME });
+diff --git a/mm/2s2h/Enhancements/Equipment/ArrowCycle.cpp b/mm/2s2h/Enhancements/Equipment/ArrowCycle.cpp
+index 04ed48e8f..b98c99b6e 100644
+--- a/mm/2s2h/Enhancements/Equipment/ArrowCycle.cpp
++++ b/mm/2s2h/Enhancements/Equipment/ArrowCycle.cpp
+@@ -291,6 +291,7 @@ static void CycleToNextArrow(PlayState* play, Player* player) {
+     }
+ 
+     Player_InitItemAction(play, player, nextIA);
++    player->heldItemId = (ItemId)GetBowItemForCycleType(nextType);
+     UpdateEquippedBow(play, nextType);
+     Audio_PlaySfx(NA_SE_PL_CHANGE_ARMS);
+ }
+diff --git a/mm/2s2h/Enhancements/Equipment/BombArrows.cpp b/mm/2s2h/Enhancements/Equipment/BombArrows.cpp
+index 92b4c8c74..5780af8ab 100644
+--- a/mm/2s2h/Enhancements/Equipment/BombArrows.cpp
++++ b/mm/2s2h/Enhancements/Equipment/BombArrows.cpp
+@@ -774,13 +774,21 @@ static void OnBombArrowInit(Actor* actor) {
+         return;
+     }
+ 
+-    if (IS_HELD_DPAD(player->heldItemButton)) {
++    if (player->heldItemButton == EQUIP_SLOT_B) {
++        // ActiveItemOnB route
++        s32 bowSlot;
++        bool bowIsDpad;
++        if (!(CVarGetInteger("gEnhancements.Equipment.ActiveItemOnB", 0) && FindEquippedBowType(&bowSlot, &bowIsDpad) &&
++              IsBombArrowButton(bowSlot, bowIsDpad))) {
++            return;
++        }
++    } else if (IS_HELD_DPAD(player->heldItemButton)) {
+         s32 dpadSlot = HELD_ITEM_TO_DPAD(player->heldItemButton);
+         if (!IsBombArrowButton(dpadSlot, true)) {
+             return;
+         }
+     } else {
+-        if (player->heldItemButton == EQUIP_SLOT_B || !IsBombArrowButton(player->heldItemButton, false)) {
++        if (!IsBombArrowButton(player->heldItemButton, false)) {
+             return;
+         }
+     }
+diff --git a/mm/2s2h/Enhancements/Equipment/GreatFairySwordBButton.cpp b/mm/2s2h/Enhancements/Equipment/GreatFairySwordBButton.cpp
+deleted file mode 100644
+index e0aedf291..000000000
+--- a/mm/2s2h/Enhancements/Equipment/GreatFairySwordBButton.cpp
++++ /dev/null
+@@ -1,26 +0,0 @@
+-#include <libultraship/bridge/consolevariablebridge.h>
+-#include "2s2h/GameInteractor/GameInteractor.h"
+-#include "2s2h/ShipInit.hpp"
+-
+-extern "C" {
+-#include "variables.h"
+-extern Input* sPlayerControlInput;
+-}
+-
+-#define CVAR_NAME "gEnhancements.Equipment.GreatFairySwordBButton"
+-#define CVAR CVarGetInteger(CVAR_NAME, 0)
+-
+-void RegisterGreatFairySwordBButton() {
+-    COND_VB_SHOULD(VB_GET_ITEM_ON_BUTTON, CVAR, {
+-        Player* player = GET_PLAYER(gPlayState);
+-        EquipSlot slot = (EquipSlot)va_arg(args, int);
+-        ItemId* item = va_arg(args, ItemId*);
+-
+-        if (slot == EQUIP_SLOT_B && player->transformation == PLAYER_FORM_HUMAN &&
+-            player->heldItemId == ITEM_SWORD_GREAT_FAIRY) {
+-            *item = ITEM_SWORD_GREAT_FAIRY;
+-        }
+-    });
+-}
+-
+-static RegisterShipInitFunc initFunc(RegisterGreatFairySwordBButton, { CVAR_NAME });
+diff --git a/mm/2s2h/Enhancements/Songs/SongItems.cpp b/mm/2s2h/Enhancements/Songs/SongItems.cpp
+index d9363683b..02a8c69e7 100644
+--- a/mm/2s2h/Enhancements/Songs/SongItems.cpp
++++ b/mm/2s2h/Enhancements/Songs/SongItems.cpp
+@@ -487,6 +487,7 @@ static void RegisterSongItems() {
+     COND_VB_SHOULD(VB_GET_ITEM_ON_BUTTON, CVAR, {
+         EquipSlot slot = (EquipSlot)va_arg(args, int);
+         ItemId* item = va_arg(args, ItemId*);
++        bool isDpad = (bool)va_arg(args, int);
+ 
+         if (IsSongItem(*item)) {
+             if (INV_CONTENT(ITEM_OCARINA_OF_TIME) != ITEM_OCARINA_OF_TIME) {
+diff --git a/mm/2s2h/GameInteractor/GameInteractor.cpp b/mm/2s2h/GameInteractor/GameInteractor.cpp
+index f9de06454..109cd1a30 100644
+--- a/mm/2s2h/GameInteractor/GameInteractor.cpp
++++ b/mm/2s2h/GameInteractor/GameInteractor.cpp
+@@ -197,6 +197,20 @@ void GameInteractor_ExecuteOnPlayerReleaseHeldActor(PlayState* play, Player* pla
+     GameInteractor::Instance->ExecuteHooksForFilter<GameInteractor::OnPlayerReleaseHeldActor>(play, player, heldActor);
+ }
+ 
++void GameInteractor_ExecuteOnPlayerShieldControl(Player* player, PlayState* play, f32* xInput, f32* yInput,
++                                                 bool* handled) {
++    GameInteractor::Instance->ExecuteHooks<GameInteractor::OnPlayerShieldControl>(player, play, xInput, yInput,
++                                                                                  handled);
++}
++
++void GameInteractor_ExecuteOnPlayerTelescopeAim(s16* inputX, s16* inputY) {
++    GameInteractor::Instance->ExecuteHooks<GameInteractor::OnPlayerTelescopeAim>(inputX, inputY);
++}
++
++void GameInteractor_ExecuteOnPlayerDekuCharge(Player* player) {
++    GameInteractor::Instance->ExecuteHooks<GameInteractor::OnPlayerDekuCharge>(player);
++}
++
+ void GameInteractor_ExecuteOnBossDefeated(s16 actorId) {
+     SPDLOG_DEBUG("GameInteractor_ExecuteOnBossDefeated: actorId: {}", actorId);
+     GameInteractor::Instance->ExecuteHooks<GameInteractor::OnBossDefeated>(actorId);
+@@ -365,6 +379,11 @@ int GameInteractor_InvertControl(GIInvertType type) {
+                 result *= -1;
+             }
+             break;
++        case GI_INVERT_SHIELD_X:
++            if (CVarGetInteger("gEnhancements.Equipment.InvertShieldX", 0)) {
++                result *= -1;
++            }
++            break;
+         case GI_INVERT_SHIELD_Y:
+             if (CVarGetInteger("gEnhancements.Equipment.InvertShieldY", 0)) {
+                 result *= -1;
+diff --git a/mm/2s2h/GameInteractor/GameInteractor.h b/mm/2s2h/GameInteractor/GameInteractor.h
+index b40e3375d..3a14780e2 100644
+--- a/mm/2s2h/GameInteractor/GameInteractor.h
++++ b/mm/2s2h/GameInteractor/GameInteractor.h
+@@ -511,6 +511,10 @@ void GameInteractor_ExecuteOnActorKill(Actor* actor);
+ void GameInteractor_ExecuteOnActorDestroy(Actor* actor);
+ void GameInteractor_ExecuteOnPlayerPostLimbDraw(Player* player, s32 limbIndex);
+ void GameInteractor_ExecuteOnPlayerReleaseHeldActor(PlayState* play, Player* player, Actor* heldActor);
++void GameInteractor_ExecuteOnPlayerShieldControl(Player* player, PlayState* play, f32* xInput, f32* yInput,
++                                                 bool* handled);
++void GameInteractor_ExecuteOnPlayerTelescopeAim(s16* inputX, s16* inputY);
++void GameInteractor_ExecuteOnPlayerDekuCharge(Player* player);
+ void GameInteractor_ExecuteOnBossDefeated(s16 actorId);
+ void GameInteractor_ExecuteOnPlayerSfx(u16 sfxId);
+ 
+diff --git a/mm/2s2h/GameInteractor/GameInteractor_HookTable.h b/mm/2s2h/GameInteractor/GameInteractor_HookTable.h
+index e3ca4374f..8b41ddbd1 100644
+--- a/mm/2s2h/GameInteractor/GameInteractor_HookTable.h
++++ b/mm/2s2h/GameInteractor/GameInteractor_HookTable.h
+@@ -35,6 +35,9 @@ DEFINE_HOOK(OnActorKill, (Actor * actor))
+ DEFINE_HOOK(OnActorDestroy, (Actor * actor))
+ DEFINE_HOOK(OnPlayerPostLimbDraw, (Player * player, s32 limbIndex))
+ DEFINE_HOOK(OnPlayerReleaseHeldActor, (PlayState * play, Player* player, Actor* heldActor))
++DEFINE_HOOK(OnPlayerShieldControl, (Player * player, PlayState* play, f32* xInput, f32* yInput, bool* handled))
++DEFINE_HOOK(OnPlayerTelescopeAim, (s16 * inputX, s16* inputY))
++DEFINE_HOOK(OnPlayerDekuCharge, (Player * player))
+ DEFINE_HOOK(OnBossDefeated, (s16 actorId))
+ DEFINE_HOOK(OnPlayerSfx, (u16 sfxId))
+ 
+diff --git a/mm/2s2h/GameInteractor/GameInteractor_VanillaBehavior.h b/mm/2s2h/GameInteractor/GameInteractor_VanillaBehavior.h
+index d79b9976b..3146d0a99 100644
+--- a/mm/2s2h/GameInteractor/GameInteractor_VanillaBehavior.h
++++ b/mm/2s2h/GameInteractor/GameInteractor_VanillaBehavior.h
+@@ -798,6 +798,7 @@ typedef enum {
+     // #### `args`
+     // - `EquipSlot`
+     // - `*ItemId`
++    // - `bool` (isDpad)
+     VB_GET_ITEM_ON_BUTTON,
+ 
+     // #### `result`
+@@ -2556,6 +2557,22 @@ typedef enum {
+     // #### `args`
+     // - `*f32` (speed)
+     VB_ZTARGET_SPEED_CHECK,
++
++    // #### `result`
++    // ```c
++    // false
++    // ```
++    // #### `args`
++    // - `*s8` (control stick spin angles array)
++    VB_SHOULD_QUICKSPIN,
++
++    // #### `result`
++    // ```c
++    // true
++    // ```
++    // #### `args`
++    // - `Player*` (player)
++    VB_SHOULD_OVERSHOULDER_AIM,
+ } GIVanillaBehavior;
+ 
+ #endif
+diff --git a/mm/2s2h/Mouse.cpp b/mm/2s2h/Mouse.cpp
+new file mode 100644
+index 000000000..15fdc8069
+--- /dev/null
++++ b/mm/2s2h/Mouse.cpp
+@@ -0,0 +1,36 @@
++#include "2s2h/Mouse.h"
++
++#include "ship/Context.h"
++
++static MouseCoords current = {};
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++void Mouse_Update() {
++    Ship::Coords coords = Ship::Context::GetRawInstance()->GetWindow()->GetMouseDelta();
++    current.x = coords.x;
++    current.y = coords.y;
++}
++
++MouseCoords Mouse_GetDelta() {
++    return current;
++}
++
++MouseCoords Mouse_GetPos() {
++    Ship::Coords coords = Ship::Context::GetRawInstance()->GetWindow()->GetMousePos();
++    return { coords.x, coords.y };
++}
++
++void Mouse_SetCursorPos(s32 x, s32 y) {
++    Ship::Context::GetRawInstance()->GetWindow()->SetMousePos({ x, y });
++}
++
++bool Mouse_IsCaptured() {
++    return Ship::Context::GetRawInstance()->GetWindow()->IsMouseCaptured();
++}
++
++#ifdef __cplusplus
++} // extern "C"
++#endif
+diff --git a/mm/2s2h/Mouse.h b/mm/2s2h/Mouse.h
+new file mode 100644
+index 000000000..d7ffa0dc2
+--- /dev/null
++++ b/mm/2s2h/Mouse.h
+@@ -0,0 +1,22 @@
++#pragma once
++
++#include "ultratypes.h"
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++typedef struct MouseCoords {
++    s32 x;
++    s32 y;
++} MouseCoords;
++
++void Mouse_Update();
++MouseCoords Mouse_GetDelta();
++MouseCoords Mouse_GetPos();
++void Mouse_SetCursorPos(s32 x, s32 y);
++bool Mouse_IsCaptured();
++
++#ifdef __cplusplus
++} // extern "C"
++#endif
+diff --git a/mm/2s2h/PresetManager/PresetManager.cpp b/mm/2s2h/PresetManager/PresetManager.cpp
+index 9121944ce..41c04f1f5 100644
+--- a/mm/2s2h/PresetManager/PresetManager.cpp
++++ b/mm/2s2h/PresetManager/PresetManager.cpp
+@@ -374,7 +374,7 @@ nlohmann::json voyage3PresetJ = R"(
+                 "BetterPictoMessage": 1,
+                 "BombArrows": 0,
+                 "ChuDrops": 1,
+-                "GreatFairySwordBButton": 0,
++                "ActiveItemOnB": 0,
+                 "ItemUnequip": 0,
+                 "MagicArrowEquipSpeed": 1,
+                 "TwoHandedSwordSpinAttack": 0
+@@ -656,6 +656,40 @@ nlohmann::json voyage3PresetJ = R"(
+ }
+ )"_json;
+ 
++nlohmann::json pcExperiencePresetJ = R"(
++{
++    "CVars": {
++        "gEnhancements": {
++            "Camera": {
++                "FirstPerson": {
++                    "GyroEnabled": 1,
++                    "MoveInFirstPerson": 1,
++                    "RightStickEnabled": 1
++                },
++                "FreeLook": {
++                    "Enable": 1
++                }
++            },
++            "Equipment": {
++                "ActiveItemOnB": 1,
++                "MouseQuickspin": {
++                    "Enable": 1
++                },
++                "MouseShielding": {
++                    "Enable": 1
++                }
++            }
++        },
++        "gSettings": {
++            "AutoCaptureMouse": 1,
++            "EnableMouse": 1
++        }
++    },
++    "type": "2S2H_PRESET",
++    "version": 1
++}
++)"_json;
++
+ std::unordered_map<std::string, std::pair<nlohmann::json, std::set<std::string>>> presets = {};
+ const std::filesystem::path presetsFolderPath(Ship::Context::GetPathRelativeToAppDirectory("presets", appShortName));
+ 
+@@ -665,6 +699,7 @@ void PresetManager_RefreshPresets() {
+         { "Defaults (Everything Off)", { defaultsPresetJ, { "Developer Tools", "Enhancements", "HUD", "Rando" } } });
+     presets.insert({ "Curated", { curatedPresetJ, { "Developer Tools", "Enhancements", "HUD" } } });
+     presets.insert({ "Voyage 3", { voyage3PresetJ, { "Developer Tools", "Enhancements", "Rando" } } });
++    presets.insert({ "PC Experience", { pcExperiencePresetJ, { "Enhancements" } } });
+ 
+     // ensure the presets folder exists
+     if (!std::filesystem::exists(presetsFolderPath)) {
+diff --git a/mm/2s2h/config/ConfigUpdaters.cpp b/mm/2s2h/config/ConfigUpdaters.cpp
+index 6bad54953..87e174c72 100644
+--- a/mm/2s2h/config/ConfigUpdaters.cpp
++++ b/mm/2s2h/config/ConfigUpdaters.cpp
+@@ -1,5 +1,6 @@
+ #include "2s2h/config/ConfigUpdaters.h"
+ 
++#include "2s2h/BenGui/Notification.h"
+ #include "2s2h/Enhancements/Enhancements.h"
+ #include "2s2h/Enhancements/Trackers/DisplayOverlay.h"
+ 
+@@ -73,6 +74,24 @@ static void MigrateWarpPoints(Ship::Config* conf) {
+     }
+ }
+ 
++static void MigrateGreatFairySwordBButton(Ship::Config* conf) {
++    if (!conf->GetNestedJson().contains("CVars")) {
++        return;
++    }
++    if (CVarGetInteger("gEnhancements.Equipment.GreatFairySwordBButton", 0) != 0) {
++        CVarSetInteger("gEnhancements.Equipment.ActiveItemOnB", 1);
++
++        Notification::Emit({
++            .prefix = "Settings updated:",
++            .message = "Great Fairy Sword B-Button Attack is now part of Active Item on B.",
++            .suffix = "It has been enabled for you.",
++            .remainingTime = 10.0f,
++        });
++    }
++
++    CVarClear("gEnhancements.Equipment.GreatFairySwordBButton");
++}
++
+ ConfigVersion1Updater::ConfigVersion1Updater() : ConfigVersionUpdater(1) {
+ }
+ 
+@@ -82,4 +101,11 @@ void ConfigVersion1Updater::Update(Ship::Config* conf) {
+     MigrateWarpPoints(conf);
+ }
+ 
++ConfigVersion2Updater::ConfigVersion2Updater() : ConfigVersionUpdater(2) {
++}
++
++void ConfigVersion2Updater::Update(Ship::Config* conf) {
++    MigrateGreatFairySwordBButton(conf);
++}
++
+ } // namespace Ben
+diff --git a/mm/2s2h/config/ConfigUpdaters.h b/mm/2s2h/config/ConfigUpdaters.h
+index 509eafa2f..eefac4d52 100644
+--- a/mm/2s2h/config/ConfigUpdaters.h
++++ b/mm/2s2h/config/ConfigUpdaters.h
+@@ -8,4 +8,10 @@ class ConfigVersion1Updater final : public Ship::ConfigVersionUpdater {
+     void Update(Ship::Config* conf) override;
+ };
+ 
++class ConfigVersion2Updater final : public Ship::ConfigVersionUpdater {
++  public:
++    ConfigVersion2Updater();
++    void Update(Ship::Config* conf) override;
++};
++
+ } // namespace Ben
+diff --git a/mm/include/z64player.h b/mm/include/z64player.h
+index 8c075119e..32ffcd224 100644
+--- a/mm/include/z64player.h
++++ b/mm/include/z64player.h
+@@ -956,7 +956,7 @@ typedef enum PlayerCueId {
+ #define PLAYER_STATE1_100000     (1 << 20)
+ // 
+ #define PLAYER_STATE1_200000     (1 << 21)
+-// 
++// Shielding
+ #define PLAYER_STATE1_400000     (1 << 22)
+ // 
+ #define PLAYER_STATE1_800000     (1 << 23)
+diff --git a/mm/src/code/padmgr.c b/mm/src/code/padmgr.c
+index f0e57daae..ebdb28098 100644
+--- a/mm/src/code/padmgr.c
++++ b/mm/src/code/padmgr.c
+@@ -35,6 +35,7 @@
+ #include "PR/controller.h"
+ #include "PR/os_motor.h"
+ 
++#include "2s2h/Mouse.h"
+ #include "controller.h"
+ #include "fault.h"
+ #include <stdio.h>
+@@ -606,6 +607,7 @@ void PadMgr_HandleRetrace(void) {
+ 
+     // Begin reading controller data
+     osContStartReadData(serialEventQueue);
++    Mouse_Update();
+ 
+     // Execute rumble callback
+     if (sPadMgrInstance->rumbleRetraceCallback != NULL) {
+diff --git a/mm/src/code/z_player_lib.c b/mm/src/code/z_player_lib.c
+index a6ef403f9..dbf1273d9 100644
+--- a/mm/src/code/z_player_lib.c
++++ b/mm/src/code/z_player_lib.c
+@@ -779,7 +779,7 @@ ItemId Player_Dpad_GetItemOnButton(PlayState* play, Player* player, DpadEquipSlo
+     }
+ 
+     ItemId item = DPAD_BTN_ITEM(slot);
+-    GameInteractor_Should(VB_GET_ITEM_ON_BUTTON, item, slot, &item);
++    GameInteractor_Should(VB_GET_ITEM_ON_BUTTON, item, slot, &item, true);
+     return item;
+ }
+ // #endregion
+@@ -792,7 +792,7 @@ ItemId Player_GetItemOnButton(PlayState* play, Player* player, EquipSlot slot) {
+     if (slot == EQUIP_SLOT_B) {
+         ItemId item = Inventory_GetBtnBItem(play);
+ 
+-        GameInteractor_Should(VB_GET_ITEM_ON_BUTTON, item, slot, &item);
++        GameInteractor_Should(VB_GET_ITEM_ON_BUTTON, item, slot, &item, false);
+ 
+         if (item >= ITEM_FD) {
+             return item;
+@@ -818,20 +818,20 @@ ItemId Player_GetItemOnButton(PlayState* play, Player* player, EquipSlot slot) {
+ 
+     if (slot == EQUIP_SLOT_C_LEFT) {
+         ItemId item = C_BTN_ITEM(EQUIP_SLOT_C_LEFT);
+-        GameInteractor_Should(VB_GET_ITEM_ON_BUTTON, item, slot, &item);
++        GameInteractor_Should(VB_GET_ITEM_ON_BUTTON, item, slot, &item, false);
+         return item;
+     }
+ 
+     if (slot == EQUIP_SLOT_C_DOWN) {
+         ItemId item = C_BTN_ITEM(EQUIP_SLOT_C_DOWN);
+-        GameInteractor_Should(VB_GET_ITEM_ON_BUTTON, item, slot, &item);
++        GameInteractor_Should(VB_GET_ITEM_ON_BUTTON, item, slot, &item, false);
+         return item;
+     }
+ 
+     // EQUIP_SLOT_C_RIGHT
+     {
+         ItemId item = C_BTN_ITEM(EQUIP_SLOT_C_RIGHT);
+-        GameInteractor_Should(VB_GET_ITEM_ON_BUTTON, item, slot, &item);
++        GameInteractor_Should(VB_GET_ITEM_ON_BUTTON, item, slot, &item, false);
+         return item;
+     }
+ }
+diff --git a/mm/src/overlays/actors/ovl_player_actor/z_player.c b/mm/src/overlays/actors/ovl_player_actor/z_player.c
+index 2e947e0c6..cf0f919a0 100644
+--- a/mm/src/overlays/actors/ovl_player_actor/z_player.c
++++ b/mm/src/overlays/actors/ovl_player_actor/z_player.c
+@@ -48,6 +48,7 @@
+ #include "2s2h/BenPort.h"
+ #include "2s2h/GameInteractor/GameInteractor.h"
+ #include "2s2h/CustomMessage/CustomMessage.h"
++#include "2s2h/Mouse.h"
+ #include <libultraship/bridge/consolevariablebridge.h>
+ 
+ void Player_Init(Actor* thisx, PlayState* play);
+@@ -5630,6 +5631,10 @@ s32 Player_CanSpinAttack(Player* this) {
+         return false;
+     }
+ 
++    if (GameInteractor_Should(VB_SHOULD_QUICKSPIN, false, sp3C)) {
++        return true;
++    }
++
+     iter = &this->controlStickSpinAngles[0];
+     iter2 = &sp3C[0];
+ 
+@@ -8723,15 +8728,18 @@ void func_8083A98C(Actor* thisx, PlayState* play2) {
+             s16 inputX;
+             s16 newYaw; // from base position shape.rot.y
+ 
+-            // Pitch:
+             inputY = sPlayerControlInput->rel.stick_y * 4;
++            inputX = sPlayerControlInput->rel.stick_x * -4;
++
++            GameInteractor_ExecuteOnPlayerTelescopeAim(&inputX, &inputY);
++
++            // Pitch:
+             // Add input, clamped to prevent turning too fast
+             thisx->focus.rot.x += CLAMP(inputY, -0x12C, 0x12C);
+             // Prevent looking too far up or down
+             thisx->focus.rot.x = CLAMP(thisx->focus.rot.x, -0x2EE0, 0x2EE0);
+ 
+             // Yaw: shape.rot.y is used as a fixed starting position
+-            inputX = sPlayerControlInput->rel.stick_x * -4;
+             inputX *= GameInteractor_InvertControl(GI_INVERT_TELESCOPE_X);
+             // Start from current position: no input -> no change
+             newYaw = thisx->focus.rot.y - thisx->shape.rot.y;
+@@ -10055,7 +10063,10 @@ s32 func_8083E514(Player* this, f32* arg2, s16* arg3, PlayState* play) {
+         if (this->focusActor != NULL) {
+             func_8083C62C(this, true);
+         } else {
+-            Math_SmoothStepToS(&this->actor.focus.rot.x, (sPlayerControlInput->rel.stick_y * 240.0f), 0xE, 0xFA0, 0x1E);
++            if (GameInteractor_Should(VB_SHOULD_OVERSHOULDER_AIM, true, this)) {
++                Math_SmoothStepToS(&this->actor.focus.rot.x, (sPlayerControlInput->rel.stick_y * 240.0f), 0xE, 0xFA0,
++                                   0x1E);
++            }
+             func_80832754(this, true);
+         }
+     } else {
+@@ -13535,6 +13546,12 @@ s32 Ship_HandleFirstPersonAiming(PlayState* play, Player* this, s32 arg2) {
+         gyroX = sPlayerControlInput->cur.gyro_y * 720; // -40 to 40, avg -4 to 4
+         gyroY = sPlayerControlInput->cur.gyro_x * 720; // -20 to 20, avg -2 to 2
+ 
++        if (Mouse_IsCaptured() && CVarGetInteger("gSettings.EnableMouse", 0)) {
++            MouseCoords mouseDelta = Mouse_GetDelta();
++            gyroX -= mouseDelta.x * 12.0f;
++            gyroY += mouseDelta.y * 12.0f;
++        }
++
+         gyroX *= GameInteractor_InvertControl(GI_INVERT_FIRST_PERSON_GYRO_X);
+         gyroY *= -GameInteractor_InvertControl(GI_INVERT_FIRST_PERSON_GYRO_Y);
+ 
+@@ -15322,6 +15339,13 @@ void Player_Action_18(Player* this, PlayState* play) {
+ 
+         xStick *= GameInteractor_InvertControl(GI_INVERT_SHIELD_X);
+         yStick *= GameInteractor_InvertControl(GI_INVERT_SHIELD_Y);
++
++        bool shieldHandled = false;
++        GameInteractor_ExecuteOnPlayerShieldControl(this, play, &xStick, &yStick, &shieldHandled);
++        if (shieldHandled) {
++            goto skipShieldAim;
++        }
++
+         var_a1 = (yStick * Math_CosS(temp_a0)) + (Math_SinS(temp_a0) * xStick);
+         temp_ft5 = (xStick * Math_CosS(temp_a0)) - (Math_SinS(temp_a0) * yStick);
+ 
+@@ -15336,6 +15360,7 @@ void Player_Action_18(Player* this, PlayState* play) {
+         this->upperLimbRot.x = this->actor.focus.rot.x;
+         Math_ScaledStepToS(&this->upperLimbRot.y, temp_ft5, var_a3);
+ 
++    skipShieldAim:
+         if (this->av1.actionVar1 != 0) {
+             if (!func_808401F4(play, this)) {
+                 if (this->skelAnime.curFrame < 2.0f) {
+@@ -16429,7 +16454,8 @@ void Player_Action_43(Player* this, PlayState* play) {
+             (func_8083868C(play, this) == CAM_MODE_NORMAL) ||
+             ((this->unk_AA5 == PLAYER_UNKAA5_3) &&
+              (((Player_ItemToItemAction(this, Inventory_GetBtnBItem(play)) != this->heldItemAction) &&
+-               CHECK_BTN_ANY(sPlayerControlInput->press.button, BTN_B)) ||
++               CHECK_BTN_ANY(sPlayerControlInput->press.button, BTN_B) &&
++               GameInteractor_Should(VB_EXIT_FIRST_PERSON_MODE_FROM_BUTTON, true)) ||
+               (CHECK_BTN_ANY(sPlayerControlInput->press.button, BTN_R | BTN_A) &&
+                GameInteractor_Should(VB_EXIT_FIRST_PERSON_MODE_FROM_BUTTON, true)) ||
+               Player_FriendlyLockOnOrParallel(this) || (!func_800B7128(this) && !func_8082EF20(this))))) ||
+@@ -19325,6 +19351,9 @@ void func_80855F9C(PlayState* play, Player* this) {
+     s16 yawTarget;
+ 
+     this->stateFlags2 |= PLAYER_STATE2_20;
++
++    GameInteractor_ExecuteOnPlayerDekuCharge(this);
++
+     Player_GetMovementSpeedAndYaw(this, &speedTarget, &yawTarget, SPEED_MODE_CURVED, play);
+     Math_ScaledStepToS(&this->yaw, yawTarget, 0x258);
+ }

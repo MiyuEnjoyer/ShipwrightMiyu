@@ -100,6 +100,11 @@ void Anchor::RegisterHooks() {
         ProcessPendingDiceDeath();
     });
 
+    // Switching between vanilla and modded models (Tab) only re-points the local player's skeleton. The dummy
+    // players would keep drawing the old model's skeleton, whose display lists may no longer resolve, which crashes.
+    // Respawn them so they pick up the new model.
+    COND_HOOK(OnAssetAltChange, isConnected, [&]() { RefreshClientActors(); });
+
     COND_HOOK(OnPlayerSfx, isConnected, [&](u16 sfxId) { SendPacket_PlayerSfx(sfxId); });
     COND_HOOK(OnOcarinaNote, isConnected,
               [&](uint8_t note, float modulator, int8_t bend) { SendPacket_OcarinaSfx(note, modulator, bend); });

@@ -160,58 +160,84 @@ void AnchorMainMenu(WidgetInfo& info) {
 
     UIWidgets::WindowButton("Toggle Anchor Chat Window", CVAR_WINDOW("AnchorChat"), SohGui::mAnchorChatWindow);
 
+    // MARK: Chat Settings
+    ImGui::SeparatorText("Chat Settings");
+
+    // Line the dropdowns up after the longest label
+    const float labelWidth = ImGui::CalcTextSize("Chat Message SFX").x + ImGui::GetStyle().ItemSpacing.x;
+
+    auto previewButton = [](const char* id, const char* tooltip) {
+        ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.5f, 0.5f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f)); // so the glyph sits in the middle
+        const float btnSize = ImGui::GetFrameHeight();
+        const bool pressed = ImGui::Button(id, ImVec2(btnSize, btnSize));
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", tooltip);
+        }
+        ImGui::PopStyleVar(2);
+        return pressed;
+    };
+
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Chat Message SFX");
-    ImGui::SameLine();
-
+    ImGui::SameLine(labelWidth);
     {
         int sfxIndex = CVarGetInteger(CVAR_REMOTE_ANCHOR("ChatSfx"), 0);
         const int sfxCount = IM_ARRAYSIZE(chatSfxOptions);
-
         if (sfxIndex < 0 || sfxIndex >= sfxCount) {
             sfxIndex = 0;
         }
 
-        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f); // tune width as you like
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
         if (ImGui::Combo("##ChatMessageSfx", &sfxIndex, chatSfxOptions, sfxCount)) {
             CVarSetInteger(CVAR_REMOTE_ANCHOR("ChatSfx"), sfxIndex);
             Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
         }
     }
-
     ImGui::SameLine();
+    if (previewButton(ICON_FA_PLAY "##PreviewChatSfx", "Preview selected SFX")) {
+        static const u16 chatSfxIds[] = {
+            NA_SE_SY_MESSAGE_PASS,
+            NA_SE_SY_CURSOR,
+            NA_SE_SY_DECIDE,
+            NA_SE_SY_FSEL_CURSOR,
+            NA_SE_SY_FSEL_DECIDE_L,
+            NA_SE_SY_METRONOME
+        };
 
+        int idx = CVarGetInteger(CVAR_REMOTE_ANCHOR("ChatSfx"), 0);
+        if (idx < 0 || idx >= (int)(sizeof(chatSfxIds) / sizeof(chatSfxIds[0]))) {
+            idx = 0;
+        }
+
+        Audio_PlaySoundGeneral(chatSfxIds[idx],
+                            &gSfxDefaultPos, 4,
+                            &gSfxDefaultFreqAndVolScale,
+                            &gSfxDefaultFreqAndVolScale,
+                            &gSfxDefaultReverb);
+    }
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Chat Ping SFX");
+    ImGui::SameLine(labelWidth);
     {
-        ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.5f, 0.5f));
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f)); // tighter so the glyph sits in the middle
+        int pingIndex = CVarGetInteger(CVAR_REMOTE_ANCHOR("ChatPingSound"), 0);
+        if (pingIndex < 0 || pingIndex >= ANCHOR_CHAT_PING_SFX_COUNT) {
+            pingIndex = 0;
+        }
 
-        const float btnSize = ImGui::GetFrameHeight();
-        if (ImGui::Button(ICON_FA_PLAY, ImVec2(btnSize, btnSize))) {
-            static const u16 chatSfxIds[] = {
-                NA_SE_SY_MESSAGE_PASS,
-                NA_SE_SY_CURSOR,
-                NA_SE_SY_DECIDE,
-                NA_SE_SY_FSEL_CURSOR,
-                NA_SE_SY_FSEL_DECIDE_L,
-                NA_SE_SY_METRONOME
-            };
-
-            int idx = CVarGetInteger(CVAR_REMOTE_ANCHOR("ChatSfx"), 0);
-            if (idx < 0 || idx >= (int)(sizeof(chatSfxIds) / sizeof(chatSfxIds[0]))) {
-                idx = 0;
-            }
-
-            Audio_PlaySoundGeneral(chatSfxIds[idx],
-                                &gSfxDefaultPos, 4,
-                                &gSfxDefaultFreqAndVolScale,
-                                &gSfxDefaultFreqAndVolScale,
-                                &gSfxDefaultReverb);
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
+        if (ImGui::Combo("##ChatPingSfx", &pingIndex, ANCHOR_CHAT_PING_SFX_NAMES, ANCHOR_CHAT_PING_SFX_COUNT)) {
+            CVarSetInteger(CVAR_REMOTE_ANCHOR("ChatPingSound"), pingIndex);
+            Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Preview selected SFX");
+            ImGui::SetTooltip("Plays instead of the normal chat sound when someone @mentions you");
         }
-
-        ImGui::PopStyleVar(2);
+    }
+    ImGui::SameLine();
+    if (previewButton(ICON_FA_PLAY "##PreviewPingSfx", "Preview selected SFX")) {
+        AnchorChat_PlayPingSfx();
     }
 
     static std::vector<const char*> chatHotkeyOptions = {
@@ -219,12 +245,9 @@ void AnchorMainMenu(WidgetInfo& info) {
         "T"       // 1
     };
 
-    ImGui::Spacing();
-
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Chat Hotkey");
-    ImGui::SameLine();
-
+    ImGui::SameLine(labelWidth);
     {
         int hotkeyIndex = CVarGetInteger(CVAR_REMOTE_ANCHOR("ChatHotkey"), 0);
         if (hotkeyIndex < 0 || hotkeyIndex >= (int)chatHotkeyOptions.size()) {
@@ -247,7 +270,19 @@ void AnchorMainMenu(WidgetInfo& info) {
     UIWidgets::CheckboxOptions()
         .Color(THEME_COLOR)
         .DefaultValue(false)
-        .Tooltip("Show [HH:MM] in front of every chat message"));
+        .Tooltip("Show [HH:MM] in front of every chat message.\n"
+                 "Tip: you can also right-click the chat window to toggle this."));
+
+    UIWidgets::CVarCheckbox(
+    "Ping Pop-ups",
+    CVAR_REMOTE_ANCHOR("ChatPingPopups"),
+    UIWidgets::CheckboxOptions()
+        .Color(THEME_COLOR)
+        .DefaultValue(true)
+        .Tooltip("When someone @mentions you while the chat window is closed, show the message as a pop-up"));
+
+    // MARK: Dice Settings
+    ImGui::SeparatorText("Dice Settings");
 
     UIWidgets::CVarCheckbox(
     "Show Dice Rolls in Chat",
@@ -256,7 +291,7 @@ void AnchorMainMenu(WidgetInfo& info) {
         .Color(THEME_COLOR)
         .DefaultValue(true)
         .Tooltip("Show other players' /roll results (and play their sounds). Your own rolls always show.\n"
-                 "Tip: you can also right-click the chat window to toggle this and timestamps."));
+                 "Tip: you can also right-click the chat window to toggle this."));
 
     UIWidgets::CVarSliderInt("Dice Sound Volume: %d %%", CVAR_REMOTE_ANCHOR("ChatCustomSfxVolume"),
                              UIWidgets::IntSliderOptions()
@@ -269,46 +304,29 @@ void AnchorMainMenu(WidgetInfo& info) {
                                  .Tooltip("Volume of the special /roll sounds (1, 67, 69 and max rolls), "
                                           "on top of the Master Volume setting"));
 
-    ImGui::Spacing();
-
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Ping Sound");
-    ImGui::SameLine();
     {
-        int pingIndex = CVarGetInteger(CVAR_REMOTE_ANCHOR("ChatPingSfx"), 0);
-        if (pingIndex < 0 || pingIndex >= ANCHOR_CHAT_PING_SFX_COUNT) {
-            pingIndex = 0;
-        }
+        const bool isGlobalRoom =
+            (std::string("soh-global") == CVarGetString(CVAR_REMOTE_ANCHOR("RoomId"), ""));
+        const bool isHost = anchor->isEnabled && anchor->isConnected &&
+                            anchor->roomState.ownerClientId == anchor->ownClientId && !isGlobalRoom;
 
-        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
-        if (ImGui::Combo("##ChatPingSfx", &pingIndex, ANCHOR_CHAT_PING_SFX_NAMES, ANCHOR_CHAT_PING_SFX_COUNT)) {
-            CVarSetInteger(CVAR_REMOTE_ANCHOR("ChatPingSfx"), pingIndex);
-            Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        if (isHost) {
+            if (UIWidgets::CVarSliderInt("Roll Cooldown: %d sec", CVAR_REMOTE_ANCHOR("RoomSettings.DiceCooldown"),
+                                         UIWidgets::IntSliderOptions()
+                                             .Min(0)
+                                             .Max(ANCHOR_DICE_COOLDOWN_MAX)
+                                             .DefaultValue(ANCHOR_DICE_COOLDOWN_DEFAULT)
+                                             .ShowButtons(true)
+                                             .Format("")
+                                             .Color(THEME_COLOR)
+                                             .Tooltip("How long everyone in the room has to wait between /rolls. "
+                                                      "Only the room host can change this."))) {
+                anchor->SendPacket_UpdateRoomState();
+            }
+        } else if (anchor->isConnected) {
+            ImGui::TextDisabled("Roll Cooldown: %d sec (set by the room host)", anchor->GetDiceCooldownSeconds());
         }
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Plays instead of the normal chat sound when someone @mentions you");
-        }
-
-        ImGui::SameLine();
-        ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.5f, 0.5f));
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
-        const float btnSize = ImGui::GetFrameHeight();
-        if (ImGui::Button(ICON_FA_PLAY "##PreviewPingSfx", ImVec2(btnSize, btnSize))) {
-            AnchorChat_PlayPingSfx();
-        }
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Preview ping sound");
-        }
-        ImGui::PopStyleVar(2);
     }
-
-    UIWidgets::CVarCheckbox(
-    "Ping Pop-ups",
-    CVAR_REMOTE_ANCHOR("ChatPingPopups"),
-    UIWidgets::CheckboxOptions()
-        .Color(THEME_COLOR)
-        .DefaultValue(true)
-        .Tooltip("When someone @mentions you while the chat window is closed, show the message as a pop-up"));
 
     if (!SohGui::mAnchorRoomWindow->IsVisible()) {
         SohGui::mAnchorRoomWindow->DrawElement();

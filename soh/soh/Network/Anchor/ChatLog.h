@@ -34,6 +34,25 @@ struct ChatEntry {
     bool mentionsMe = false;
 };
 
+// Tab completion of player names in the chat input (like sm64coopdx).
+// Tab after "@" (or "@" + the start of a name) completes "@Name ", and pressing Tab again cycles through the other
+// matching names alphabetically (Shift+Tab goes backwards). Tab in an empty box cycles through everyone.
+class ChatNameCompletion {
+  public:
+    // Edits buffer/cursor in place. Returns false if there was nothing to complete.
+    bool Complete(std::string& buffer, int& cursor, const std::vector<std::string>& names, bool reverse);
+    void Reset() { mActive = false; }
+
+  private:
+    bool mActive = false;
+    std::string mPrefix;        // what was typed after "@" before the first Tab
+    size_t mStart = 0;          // where the "@Name " being cycled starts
+    size_t mInsertedLength = 0; // length of the text currently there (typed prefix, then each completion)
+    int mIndex = -1;
+    std::string mBufferAfter; // buffer/cursor right after our last completion, to detect "pressed Tab again"
+    int mCursorAfter = -1;
+};
+
 class ChatLog {
   public:
     static constexpr size_t MAX_HISTORY = 2000;

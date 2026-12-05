@@ -19,6 +19,7 @@ void Anchor::Enable() {
                     CVarGetInteger(CVAR_REMOTE_ANCHOR("Port"), 43383));
     ownClientId = CVarGetInteger(CVAR_REMOTE_ANCHOR("LastClientId"), 0);
     roomState.ownerClientId = 0;
+    roomState.diceCooldown = ANCHOR_DICE_COOLDOWN_DEFAULT;
 }
 
 void Anchor::Disable() {

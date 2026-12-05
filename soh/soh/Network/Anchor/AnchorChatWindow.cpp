@@ -12,9 +12,42 @@
 int AnchorChatWindow::InputTextCallback(ImGuiInputTextCallbackData* data) {
     AnchorChatWindow* self = static_cast<AnchorChatWindow*>(data->UserData);
     if (data->EventFlag == ImGuiInputTextFlags_CallbackHistory) {
+        self->mNameCompletion.Reset();
         self->HandleHistoryNavigation(data, data->EventKey == ImGuiKey_UpArrow);
+    } else if (data->EventFlag == ImGuiInputTextFlags_CallbackCompletion) {
+        self->HandleNameCompletion(data);
     }
     return 0;
+}
+
+void AnchorChatWindow::HandleNameCompletion(ImGuiInputTextCallbackData* data) {
+    if (Anchor::Instance == nullptr) {
+        return;
+    }
+
+    // Everyone in the room except yourself
+    const std::string ownName = CVarGetString(CVAR_REMOTE_ANCHOR("Name"), "");
+    std::vector<std::string> names;
+    for (const std::string& name : Anchor::Instance->GetMentionableNames()) {
+        if (name != ownName) {
+            names.push_back(name);
+        }
+    }
+
+    std::string buffer(data->Buf, data->BufTextLen);
+    int cursor = data->CursorPos;
+    const bool reverse = ImGui::GetIO().KeyShift;
+    if (!mNameCompletion.Complete(buffer, cursor, names, reverse)) {
+        return;
+    }
+    if ((int)buffer.size() >= data->BufSize) {
+        return; // wouldn't fit in the input box
+    }
+
+    data->DeleteChars(0, data->BufTextLen);
+    data->InsertChars(0, buffer.c_str());
+    data->CursorPos = cursor;
+    data->SelectionStart = data->SelectionEnd = cursor;
 }
 
 void AnchorChatWindow::HandleHistoryNavigation(ImGuiInputTextCallbackData* data, bool up) {
@@ -325,7 +358,8 @@ void AnchorChatWindow::DrawElement() {
     ImGui::Separator();
 
     const ImGuiInputTextFlags inputFlags =
-        ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory;
+        ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory |
+        ImGuiInputTextFlags_CallbackCompletion;
 
     if (mRequestFocus) {
         ImGui::SetKeyboardFocusHere(0);
@@ -349,6 +383,7 @@ void AnchorChatWindow::DrawElement() {
         }
 
         mInputBuffer[0] = '\0';
+        mNameCompletion.Reset();
         mRequestFocus = true;
         mCaptureFrames = 1;
         ControllerBlockGameInput(ANCHOR_CHAT_GAME_INPUT_BLOCK_ID);

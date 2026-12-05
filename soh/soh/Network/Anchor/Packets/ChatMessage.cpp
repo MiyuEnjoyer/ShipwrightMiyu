@@ -58,16 +58,15 @@ static void PlayChatSfx() {
 
 // Played instead of the normal chat sound when someone @mentions you
 const char* const ANCHOR_CHAT_PING_SFX_NAMES[] = {
-    "Navi (Hello)", "Navi (Call)", "Navi (Hear)", "Secret Chime", "Rupee", "Attention",
+    "Navi (Call)", "Secret Chime", "Rupee", "Attention",
 };
 static const u16 PING_SFX_IDS[] = {
-    NA_SE_VO_NAVY_HELLO, NA_SE_VO_NAVY_CALL, NA_SE_VO_NAVY_HEAR,
-    NA_SE_SY_CORRECT_CHIME, NA_SE_SY_GET_RUPY, NA_SE_SY_ATTENTION_ON,
+    NA_SE_VO_NAVY_CALL, NA_SE_SY_CORRECT_CHIME, NA_SE_SY_GET_RUPY, NA_SE_SY_ATTENTION_ON,
 };
 const int ANCHOR_CHAT_PING_SFX_COUNT = (int)(sizeof(PING_SFX_IDS) / sizeof(PING_SFX_IDS[0]));
 
 void AnchorChat_PlayPingSfx() {
-    int index = CVarGetInteger(CVAR_REMOTE_ANCHOR("ChatPingSfx"), 0);
+    int index = CVarGetInteger(CVAR_REMOTE_ANCHOR("ChatPingSound"), 0);
     if (index < 0 || index >= ANCHOR_CHAT_PING_SFX_COUNT) {
         index = 0;
     }
@@ -210,7 +209,6 @@ static constexpr DiceSound DICE_SOUND_ROLLED_69 = { "sounds/dice/kokonut_roll.mp
 static constexpr DiceSound DICE_SOUND_ROLLED_MAX = { "sounds/dice/good_roll.mp3", NA_SE_SY_CORRECT_CHIME };
 
 static constexpr uint32_t DICE_DEFAULT_MAX = 100;
-static constexpr int DICE_COOLDOWN_SECONDS = 3;
 
 static void PlayDiceSound(const DiceSound& sound) {
     // Follows the game's master volume, plus its own slider in the Anchor menu
@@ -239,10 +237,11 @@ static void PlayDiceRollSfx(uint32_t diceMax, uint32_t diceRoll) {
 void Anchor::HandleDiceCommand(const std::string& arg) {
     const auto now = std::chrono::steady_clock::now();
     const auto sinceLastRoll = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastDiceRollTime);
-    const auto cooldown = std::chrono::milliseconds(DICE_COOLDOWN_SECONDS * 1000);
+    const auto cooldown = std::chrono::milliseconds(GetDiceCooldownSeconds() * 1000); // set by the room host
     if (lastDiceRollTime.time_since_epoch().count() != 0 && sinceLastRoll < cooldown) {
         const long long secondsLeft = ((cooldown - sinceLastRoll).count() + 999) / 1000;
-        ChatLog::AddSystemMessage("Dice Error: Cooldown " + std::to_string(secondsLeft) + " seconds");
+        ChatLog::AddSystemMessage("Dice Error: Cooldown " + std::to_string(secondsLeft) +
+                                   (secondsLeft == 1 ? " second" : " seconds"));
         return;
     }
 
