@@ -130,6 +130,40 @@ std::vector<ChatHighlight> ChatLog::FindMentions(const std::string& message, con
     return result;
 }
 
+void ChatLog::AddItemFind(uint32_t clientId, const std::string& senderName, float r, float g, float b,
+                          const std::string& itemName) {
+    ChatEntry entry;
+    entry.clientId   = clientId;
+    entry.senderName = SanitizeChatText(senderName);
+    entry.colorR     = r;
+    entry.colorG     = g;
+    entry.colorB     = b;
+    entry.message    = "";
+    entry.isSystem   = false;
+    entry.timestamp  = std::chrono::system_clock::now();
+    entry.isItemFind = true;
+    entry.itemName   = SanitizeChatText(itemName);
+
+    Push(std::move(entry));
+}
+
+void ChatLog::AddTeleportRequest(uint32_t clientId, const std::string& senderName, float r, float g, float b,
+                                 uint32_t requestId) {
+    ChatEntry entry;
+    entry.clientId          = clientId;
+    entry.senderName        = SanitizeChatText(senderName);
+    entry.colorR            = r;
+    entry.colorG            = g;
+    entry.colorB            = b;
+    entry.message           = "";
+    entry.isSystem          = false;
+    entry.timestamp         = std::chrono::system_clock::now();
+    entry.isTeleportRequest = true;
+    entry.teleportRequestId = requestId;
+
+    Push(std::move(entry));
+}
+
 const std::deque<ChatEntry>& ChatLog::GetMessages() {
     return messages;
 }
@@ -171,6 +205,7 @@ bool ChatNameCompletion::Complete(std::string& buffer, int& cursorPos, const std
                 return !name.empty() && StartsWithIgnoreCase(name, typed);
             });
             if (matchesSomeone) {
+                mUseAt = true;
                 mPrefix = typed;
                 mStart = at;
                 mInsertedLength = cursor - at;
@@ -179,12 +214,30 @@ bool ChatNameCompletion::Complete(std::string& buffer, int& cursorPos, const std
             break; // only the nearest "@" counts
         }
 
+        // Right after /tp or /tphere: complete a plain name (no "@")
+        if (!found) {
+            for (const std::string command : { "/tp ", "/tphere " }) {
+                if (cursor >= command.size() && EqualsIgnoreCase(buffer, 0, command)) {
+                    const std::string typed = buffer.substr(command.size(), cursor - command.size());
+                    if (typed.find('@') == std::string::npos) {
+                        mPrefix = typed;
+                        mStart = command.size();
+                        mInsertedLength = typed.size();
+                        mUseAt = false;
+                        found = true;
+                    }
+                    break;
+                }
+            }
+        }
+
         // Empty box: cycle through everyone
         if (!found && buffer.find_first_not_of(' ') == std::string::npos) {
             buffer.clear();
             mPrefix = "";
             mStart = 0;
             mInsertedLength = 0;
+            mUseAt = true;
             found = true;
         }
 
@@ -219,7 +272,7 @@ bool ChatNameCompletion::Complete(std::string& buffer, int& cursorPos, const std
     // Add a space after the name, unless one is already there (completing in the middle of a message)
     const size_t afterEnd = mStart + mInsertedLength;
     const bool spaceFollows = afterEnd < buffer.size() && buffer[afterEnd] == ' ';
-    const std::string replacement = "@" + names[mIndex] + (spaceFollows ? "" : " ");
+    const std::string replacement = (mUseAt ? "@" : "") + names[mIndex] + (spaceFollows ? "" : " ");
     buffer.replace(mStart, mInsertedLength, replacement);
     mInsertedLength = replacement.size();
 

@@ -85,7 +85,10 @@ void DummyPlayer_Init(Actor* actor, PlayState* play) {
     bool isGlobalRoom = (std::string("soh-global") == CVarGetString(CVAR_REMOTE_ANCHOR("RoomId"), ""));
 
     if (!isGlobalRoom) {
-        NameTag_RegisterForActorWithOptions(actor, client.name.c_str(), {});
+        // Tagged so the "Show Player Nametags" option can hide them (see nametag.cpp)
+        NameTagOptions nameTagOptions = {};
+        nameTagOptions.tag = "anchor";
+        NameTag_RegisterForActorWithOptions(actor, client.name.c_str(), nameTagOptions);
     }
 }
 

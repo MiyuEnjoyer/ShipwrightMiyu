@@ -2,6 +2,7 @@
 #include <libultraship/bridge.h>
 #include <vector>
 #include <algorithm>
+#include <cstring>
 #include "soh/frame_interpolation.h"
 #include "soh/Enhancements/custom-message/CustomMessageInterfaceAddon.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
@@ -166,8 +167,14 @@ void DrawNameTags() {
 
     bool zbufferEnabled = false;
 
+    // Anchor's player nametags can be turned off in the Anchor menu
+    const bool hideAnchorTags = !CVarGetInteger(CVAR_REMOTE_ANCHOR("ShowNametags"), 1);
+
     // Add all the name tags
     for (const auto& nameTag : nameTags) {
+        if (hideAnchorTags && nameTag.tag != nullptr && strcmp(nameTag.tag, "anchor") == 0) {
+            continue;
+        }
         // Toggle ZBuffer mode based on last state and next tag
         if (zbufferEnabled == nameTag.noZBuffer) {
             if (nameTag.noZBuffer) {

@@ -12,6 +12,7 @@
 #include <mutex>
 #include <vector>
 #include <chrono>
+#include <unordered_map>
 
 extern "C" {
 #include "variables.h"
@@ -126,7 +127,32 @@ class Anchor : public Network {
     void HandleDiceCommand(const std::string& arg);
     void ProcessPendingDiceDeath();
 
+    // Teleport commands: /tp, /tphere, /tpall (see Packets/RequestTeleport.cpp)
+    uint32_t nextTeleportRequestId = 1;
+    void HandleTeleportCommand(const std::string& command, const std::string& arg);
+    void HandleTeleportChatPacket(nlohmann::json payload, uint32_t fromClientId, const std::string& fromName);
+    void SendTeleportChatPacket(uint32_t targetClientId, nlohmann::json fields);
+    void SendTeleportReply(uint32_t targetClientId, const std::string& status, const std::string& reason = "");
+    bool FindClientByName(const std::string& arg, uint32_t& clientIdOut, std::string& errorOut);
+    bool IsRoomHost();
+    void BringPlayerHere(uint32_t requesterId, const std::string& requesterName);
+
   public:
+    struct TeleportRequest {
+        enum class Status { Pending, Accepted, Declined, Replaced };
+        uint32_t fromClientId;
+        std::string fromName;
+        std::chrono::steady_clock::time_point expires;
+        Status status;
+    };
+    std::unordered_map<uint32_t, TeleportRequest> teleportRequests; // by request id (local)
+    const TeleportRequest* GetTeleportRequest(uint32_t requestId);
+    bool IsTeleportRequestOpen(uint32_t requestId);
+    void AcceptTeleportRequest(uint32_t requestId);
+    void DeclineTeleportRequest(uint32_t requestId);
+    // "" if you can teleport to this client, otherwise why not. hostOverride skips the room's teleport/team rules.
+    std::string GetTeleportBlockReason(uint32_t clientId, bool hostOverride = false);
+
     uint32_t ownClientId;
     inline static const std::string clientVersion = (char*)gGitCommitHash;
 
@@ -187,7 +213,7 @@ class Anchor : public Network {
     void SendPacket_PlayerSfx(u16 sfxId);
     void SendPacket_PlayerUpdate();
     void SendPacket_RequestTeamState();
-    void SendPacket_RequestTeleport(u32 clientId);
+    void SendPacket_RequestTeleport(u32 clientId, bool hostOverride = false);
     void SendPacket_SetCheckStatus(RandomizerCheck rc);
     void SendPacket_SetFlag(s16 sceneNum, s16 flagType, s16 flag);
     void SendPacket_TeleportTo(u32 clientId);

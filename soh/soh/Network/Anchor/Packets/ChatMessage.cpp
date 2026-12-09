@@ -3,6 +3,7 @@
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/audio/CustomSfx.h"
 #include "soh/Notification/Notification.h"
+#include "soh/Enhancements/FreeCam.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cctype>
@@ -125,6 +126,12 @@ void Anchor::HandlePacket_ChatMessage(nlohmann::json payload) {
         b = it->second.color.b / 255.0f;
     }
 
+    // Teleport requests / replies (/tphere, /tpall)
+    if (payload.contains("tpAction")) {
+        HandleTeleportChatPacket(payload, clientId, senderName);
+        return;
+    }
+
     // Dice roll from another player
     if (payload.contains("diceMax") && payload.contains("diceRoll")) {
         const uint32_t diceMax = payload.at("diceMax").get<uint32_t>();
@@ -187,6 +194,24 @@ bool Anchor::HandleChatCommand(const std::string& message) {
 
     if (command == "roll" || command == "dice") {
         HandleDiceCommand(arg);
+        return true;
+    }
+
+    if (command == "tp" || command == "tphere" || command == "tpall") {
+        HandleTeleportCommand(command, arg);
+        return true;
+    }
+
+    if (command == "freecam") {
+        if (FreeCam_IsActive()) {
+            FreeCam_SetEnabled(false);
+            ChatLog::AddSystemMessage("Free camera off.");
+        } else if (FreeCam_SetEnabled(true)) {
+            ChatLog::AddSystemMessage("Free camera on. Left stick: move, right stick / C buttons: look, R/Z: up/down, "
+                                      "hold B: faster, hold A: slower. Type /freecam again to turn it off.");
+        } else {
+            ChatLog::AddSystemMessage("The free camera can only be used during normal gameplay.");
+        }
         return true;
     }
 

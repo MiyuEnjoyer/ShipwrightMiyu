@@ -29,6 +29,14 @@ struct ChatEntry {
     uint32_t diceMax = 0;
     uint32_t diceRoll = 0;
 
+    // "Name found Item" (Anchor item sync)
+    bool isItemFind = false;
+    std::string itemName;
+
+    // "Name wants to teleport you to them!" with Accept / Decline buttons (/tphere)
+    bool isTeleportRequest = false;
+    uint32_t teleportRequestId = 0;
+
     // @mentions
     std::vector<ChatHighlight> highlights;
     bool mentionsMe = false;
@@ -36,7 +44,8 @@ struct ChatEntry {
 
 // Tab completion of player names in the chat input (like sm64coopdx).
 // Tab after "@" (or "@" + the start of a name) completes "@Name ", and pressing Tab again cycles through the other
-// matching names alphabetically (Shift+Tab goes backwards). Tab in an empty box cycles through everyone.
+// matching names alphabetically (Shift+Tab goes backwards). Tab in an empty box cycles through everyone, and
+// after "/tp " or "/tphere " it fills in plain names.
 class ChatNameCompletion {
   public:
     // Edits buffer/cursor in place. Returns false if there was nothing to complete.
@@ -49,6 +58,7 @@ class ChatNameCompletion {
     size_t mStart = 0;          // where the "@Name " being cycled starts
     size_t mInsertedLength = 0; // length of the text currently there (typed prefix, then each completion)
     int mIndex = -1;
+    bool mUseAt = true;          // "@Name" for mentions, plain "Name" after /tp and /tphere
     std::string mBufferAfter; // buffer/cursor right after our last completion, to detect "pressed Tab again"
     int mCursorAfter = -1;
 };
@@ -63,6 +73,10 @@ class ChatLog {
     static void AddSystemMessage(const std::string& message);
     static void AddDiceRoll(uint32_t clientId, const std::string& senderName, float r, float g, float b,
                             uint32_t diceMax, uint32_t diceRoll);
+    static void AddItemFind(uint32_t clientId, const std::string& senderName, float r, float g, float b,
+                            const std::string& itemName);
+    static void AddTeleportRequest(uint32_t clientId, const std::string& senderName, float r, float g, float b,
+                                   uint32_t requestId);
     static const std::deque<ChatEntry>& GetMessages();
     static void Clear();
 

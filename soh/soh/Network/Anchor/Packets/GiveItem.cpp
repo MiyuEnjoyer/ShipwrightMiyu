@@ -7,6 +7,7 @@
 #include "soh/SohGui/ImGuiUtils.h"
 #include "soh/Enhancements/item-tables/ItemTableManager.h"
 #include "soh/OTRGlobals.h"
+#include "soh/Network/Anchor/ChatLog.h"
 
 extern "C" {
 #include "functions.h"
@@ -18,6 +19,45 @@ extern PlayState* gPlayState;
  */
 
 uint8_t incomingIceTrapsFromAnchor = 0;
+
+static GetItemEntry RetrieveGetItemEntry(u16 modId, u16 getItemId) {
+    if (modId == MOD_NONE) {
+        return ItemTableManager::Instance->RetrieveItemEntry(MOD_NONE, getItemId);
+    }
+    return Rando::StaticData::RetrieveItem(static_cast<RandomizerGet>(getItemId)).GetGIEntry_Copy();
+}
+
+// Name shown in the "found" notification / chat, or "" for items that aren't announced (junk)
+static std::string GetAnnouncedItemName(const GetItemEntry& getItemEntry) {
+    if (getItemEntry.getItemCategory == ITEM_CATEGORY_JUNK) {
+        return "";
+    }
+    if (getItemEntry.modIndex == MOD_NONE) {
+        return SohUtils::GetItemName(getItemEntry.itemId);
+    }
+    if (getItemEntry.modIndex == MOD_RANDOMIZER) {
+        return Rando::StaticData::RetrieveItem((RandomizerGet)getItemEntry.getItemId).GetName().english;
+    }
+    return "";
+}
+
+// Keeps a record of finds in the chat (shown unless "Show Item Finds in Chat" is off)
+static void LogItemFindToChat(const AnchorClient* client, const std::string& fallbackName, const std::string& itemName) {
+    if (itemName.empty()) {
+        return;
+    }
+    float r = 1.0f, g = 1.0f, b = 1.0f;
+    std::string name = fallbackName;
+    uint32_t clientId = 0;
+    if (client != nullptr) {
+        r = client->color.r / 255.0f;
+        g = client->color.g / 255.0f;
+        b = client->color.b / 255.0f;
+        name = client->name;
+        clientId = client->clientId;
+    }
+    ChatLog::AddItemFind(clientId, name, r, g, b, itemName);
+}
 
 void Anchor::SendPacket_GiveItem(u16 modId, s16 getItemId) {
     if (!IsSaveLoaded() || isProcessingIncomingPacket || !roomState.syncItemsAndFlags) {
@@ -42,6 +82,12 @@ void Anchor::SendPacket_GiveItem(u16 modId, s16 getItemId) {
     payload["getItemId"] = getItemId;
 
     SendJsonToRemote(payload);
+
+    // Your own finds go in the chat log too (teammates get them through HandlePacket_GiveItem)
+    auto ownIt = clients.find(ownClientId);
+    LogItemFindToChat(ownIt != clients.end() ? &ownIt->second : nullptr,
+                      CVarGetString(CVAR_REMOTE_ANCHOR("Name"), ""),
+                      GetAnnouncedItemName(RetrieveGetItemEntry(modId, getItemId)));
 }
 
 void Anchor::HandlePacket_GiveItem(nlohmann::json payload) {
@@ -54,12 +100,7 @@ void Anchor::HandlePacket_GiveItem(nlohmann::json payload) {
     u16 modId = payload["modId"].get<u16>();
     u16 getItemId = payload["getItemId"].get<u16>();
 
-    GetItemEntry getItemEntry;
-    if (modId == MOD_NONE) {
-        getItemEntry = ItemTableManager::Instance->RetrieveItemEntry(MOD_NONE, getItemId);
-    } else {
-        getItemEntry = Rando::StaticData::RetrieveItem(static_cast<RandomizerGet>(getItemId)).GetGIEntry_Copy();
-    }
+    GetItemEntry getItemEntry = RetrieveGetItemEntry(modId, getItemId);
 
     if (getItemEntry.modIndex == MOD_NONE) {
         if (getItemEntry.getItemId == GI_SWORD_BGS) {
@@ -88,6 +129,8 @@ void Anchor::HandlePacket_GiveItem(nlohmann::json payload) {
         gSaveContext.healthCapacity += 0x10 * (heartPieces / 4);
         gSaveContext.health += 0x10 * (heartPieces / 4);
     }
+
+    LogItemFindToChat(&client, client.name, GetAnnouncedItemName(getItemEntry));
 
     if (getItemEntry.getItemCategory != ITEM_CATEGORY_JUNK) {
         if (getItemEntry.modIndex == MOD_NONE) {

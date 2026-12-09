@@ -8,6 +8,7 @@
 
 #include "soh/frame_interpolation.h"
 #include "soh/Enhancements/controls/Mouse.h"
+#include "soh/Enhancements/FreeCam.h"
 
 s16 Camera_ChangeSettingFlags(Camera* camera, s16 setting, s16 flags);
 s32 Camera_ChangeModeFlags(Camera* camera, s16 mode, u8 flags);
@@ -7641,6 +7642,12 @@ Vec3s Camera_Update(Camera* camera) {
         } else if (camera->play->csCtx.state != CS_STATE_IDLE) {
             func_80064534(camera->play, &camera->play->csCtx);
         }
+    }
+
+    // Free camera (photo mode): the game camera keeps tracking Link in the background, so turning it off snaps back
+    if (FreeCam_IsActive() && camera->play->activeCamera == camera->thisIdx) {
+        FreeCam_ApplyView(camera->play);
+        return camera->inputDir;
     }
 
     // Debug cam update

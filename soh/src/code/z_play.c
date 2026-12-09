@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "soh/Enhancements/gameconsole.h"
+#include "soh/Enhancements/FreeCam.h"
 #include "soh/frame_interpolation.h"
 #include <overlays/actors/ovl_En_Niw/z_en_niw.h>
 #include <overlays/misc/ovl_kaleido_scope/z_kaleido_scope.h>
@@ -1338,7 +1339,8 @@ void Play_DrawOverlayElements(PlayState* play) {
         KaleidoScopeCall_Draw(play);
     }
 
-    if (gSaveContext.gameMode == GAMEMODE_NORMAL) {
+    // The HUD is hidden in free camera mode (for screenshots)
+    if (gSaveContext.gameMode == GAMEMODE_NORMAL && !FreeCam_IsActive()) {
         Interface_Draw(play);
     }
 
@@ -1680,7 +1682,9 @@ Play_Draw_skip:
 
     CLOSE_DISPS(gfxCtx);
 
-    Interface_DrawTotalGameplayTimer(play);
+    if (!FreeCam_IsActive()) {
+        Interface_DrawTotalGameplayTimer(play);
+    }
 }
 
 time_t Play_GetRealTime() {
@@ -1725,6 +1729,9 @@ void Play_Main(GameState* thisx) {
         HREG(93) = 1;
         HREG(94) = 10;
     }
+
+    // Free camera reads (and then blocks) controller 1 before Link sees it
+    FreeCam_HandleInput(play);
 
     if ((HREG(80) != 10) || (HREG(81) != 0)) {
         Play_Update(play);

@@ -244,6 +244,7 @@ ImU32 ChatBodyColor(const std::string& message, ImU32 defaultColor) {
 }
 
 constexpr ImU32 MENTION_COLOR = IM_COL32(255, 255, 0, 255);
+constexpr ImU32 ITEM_FIND_COLOR = IM_COL32(255, 200, 60, 255);
 constexpr ImU32 MENTION_BACKGROUND = IM_COL32(255, 255, 0, 40);
 
 // Red (lowest) -> green (highest), same as the coop mod
@@ -257,6 +258,63 @@ void ToggleChatCVar(const char* cvar, int32_t defaultValue) {
     Ship::Context::GetInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
 }
 
+// [Accept] [Decline] under a /tphere request, or what happened to it
+void DrawTeleportRequestButtons(uint32_t requestId) {
+    if (Anchor::Instance == nullptr) {
+        return;
+    }
+    Anchor* anchor = Anchor::Instance;
+
+    ImGui::PushID((int)requestId);
+    if (anchor->IsTeleportRequestOpen(requestId)) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.55f, 0.20f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.70f, 0.25f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.10f, 0.45f, 0.15f, 1.0f));
+        const bool accept = ImGui::SmallButton("Accept");
+        ImGui::PopStyleColor(3);
+
+        ImGui::SameLine();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.65f, 0.15f, 0.15f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.80f, 0.20f, 0.20f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.55f, 0.10f, 0.10f, 1.0f));
+        const bool decline = ImGui::SmallButton("Decline");
+        ImGui::PopStyleColor(3);
+
+        const Anchor::TeleportRequest* request = anchor->GetTeleportRequest(requestId);
+        const auto secondsLeft =
+            std::chrono::duration_cast<std::chrono::seconds>(request->expires - std::chrono::steady_clock::now())
+                .count();
+        ImGui::SameLine();
+        ImGui::TextDisabled("(%llds)", (long long)secondsLeft + 1);
+
+        if (accept) {
+            anchor->AcceptTeleportRequest(requestId);
+        } else if (decline) {
+            anchor->DeclineTeleportRequest(requestId);
+        }
+    } else {
+        const Anchor::TeleportRequest* request = anchor->GetTeleportRequest(requestId);
+        const char* status = "(expired)";
+        if (request != nullptr) {
+            switch (request->status) {
+                case Anchor::TeleportRequest::Status::Accepted:
+                    status = "(accepted)";
+                    break;
+                case Anchor::TeleportRequest::Status::Declined:
+                    status = "(declined)";
+                    break;
+                case Anchor::TeleportRequest::Status::Replaced:
+                    status = "(replaced by a newer request)";
+                    break;
+                default:
+                    break;
+            }
+        }
+        ImGui::TextDisabled("%s", status);
+    }
+    ImGui::PopID();
+}
+
 } // namespace
 
 void AnchorChatWindow::DrawElement() {
@@ -266,6 +324,7 @@ void AnchorChatWindow::DrawElement() {
 
     const bool showTimestamps = CVarGetInteger(CVAR_REMOTE_ANCHOR("ChatShowTimestamps"), 0) != 0;
     const bool showRolls = CVarGetInteger(CVAR_REMOTE_ANCHOR("ChatShowRolls"), 1) != 0;
+    const bool showItemFinds = CVarGetInteger(CVAR_REMOTE_ANCHOR("ChatShowItemFinds"), 1) != 0;
     const uint32_t ownClientId = Anchor::Instance ? Anchor::Instance->ownClientId : 0;
 
     const ImU32 textColor = ImGui::GetColorU32(ImGuiCol_Text);
@@ -274,6 +333,9 @@ void AnchorChatWindow::DrawElement() {
     for (const ChatEntry& entry : ChatLog::GetMessages()) {
         // Other players' rolls can be hidden; your own always show
         if (entry.isDiceRoll && !showRolls && entry.clientId != ownClientId) {
+            continue;
+        }
+        if (entry.isItemFind && !showItemFinds) {
             continue;
         }
 
@@ -306,6 +368,17 @@ void AnchorChatWindow::DrawElement() {
         if (entry.isSystem) {
             body = "* " + entry.message;
             addString(body, entryColor);
+        } else if (entry.isTeleportRequest) {
+            prefix = entry.senderName;
+            body = " wants to teleport you to them!";
+            addString(prefix, entryColor);
+            addString(body, textColor);
+        } else if (entry.isItemFind) {
+            prefix = entry.senderName;
+            body = " found ";
+            addString(prefix, entryColor);
+            addString(body, textColor);
+            addString(entry.itemName, ITEM_FIND_COLOR);
         } else if (entry.isDiceRoll) {
             prefix = entry.senderName;
             body = " rolled a d" + std::to_string(entry.diceMax) + " and got: ";
@@ -337,6 +410,10 @@ void AnchorChatWindow::DrawElement() {
         }
 
         DrawChatSpans(spans.data(), spans.size(), entry.mentionsMe ? MENTION_BACKGROUND : 0);
+
+        if (entry.isTeleportRequest) {
+            DrawTeleportRequestButtons(entry.teleportRequestId);
+        }
     }
 
     if (ImGui::BeginPopupContextWindow("AnchorChatContextMenu")) {
@@ -345,6 +422,9 @@ void AnchorChatWindow::DrawElement() {
         }
         if (ImGui::MenuItem("Show Dice Rolls", nullptr, showRolls)) {
             ToggleChatCVar(CVAR_REMOTE_ANCHOR("ChatShowRolls"), 1);
+        }
+        if (ImGui::MenuItem("Show Item Finds", nullptr, showItemFinds)) {
+            ToggleChatCVar(CVAR_REMOTE_ANCHOR("ChatShowItemFinds"), 1);
         }
         ImGui::EndPopup();
     }

@@ -3,6 +3,7 @@
 #include "soh/SohGui/SohGui.hpp"
 #include "soh/SohGui/SohMenu.h"
 #include "soh/util.h"
+#include "soh/Enhancements/FreeCam.h"
 
 extern "C" {
 #include "variables.h"
@@ -274,6 +275,16 @@ void AnchorMainMenu(WidgetInfo& info) {
                  "Tip: you can also right-click the chat window to toggle this."));
 
     UIWidgets::CVarCheckbox(
+    "Show Item Finds in Chat",
+    CVAR_REMOTE_ANCHOR("ChatShowItemFinds"),
+    UIWidgets::CheckboxOptions()
+        .Color(THEME_COLOR)
+        .DefaultValue(true)
+        .Tooltip("Keep a record in the chat of major items found by you and your teammates (\"Name found Item\"), "
+                 "with timestamps if those are on. Needs item syncing to be on in the room.\n"
+                 "Tip: you can also right-click the chat window to toggle this."));
+
+    UIWidgets::CVarCheckbox(
     "Ping Pop-ups",
     CVAR_REMOTE_ANCHOR("ChatPingPopups"),
     UIWidgets::CheckboxOptions()
@@ -325,6 +336,39 @@ void AnchorMainMenu(WidgetInfo& info) {
             }
         } else if (anchor->isConnected) {
             ImGui::TextDisabled("Roll Cooldown: %d sec (set by the room host)", anchor->GetDiceCooldownSeconds());
+        }
+    }
+
+    // MARK: Photo Mode
+    ImGui::SeparatorText("Photo Mode");
+
+    UIWidgets::CVarCheckbox(
+    "Show Player Nametags",
+    CVAR_REMOTE_ANCHOR("ShowNametags"),
+    UIWidgets::CheckboxOptions()
+        .Color(THEME_COLOR)
+        .DefaultValue(true)
+        .Tooltip("Show other players' names above their heads"));
+
+    {
+        // Not saved: the free camera always starts off
+        static bool sFreeCamFailed = false;
+        bool freeCam = FreeCam_IsActive();
+        if (ImGui::Checkbox("Free Camera", &freeCam)) {
+            sFreeCamFailed = !FreeCam_SetEnabled(freeCam);
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Fly the camera around for screenshots. Link can't move while it's on, and the HUD "
+                              "is hidden.\n\n"
+                              "Left stick: move\n"
+                              "Right stick or C buttons: look around\n"
+                              "R / Z: up / down\n"
+                              "Hold B: faster    Hold A: slower\n\n"
+                              "Turns off by itself on cutscenes and scene changes. Shortcut: /freecam in chat");
+        }
+        if (sFreeCamFailed && !FreeCam_IsActive()) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("(only during normal gameplay)");
         }
     }
 
