@@ -4,8 +4,10 @@
 #include <cmath>
 #include <cstring>
 
-extern "C" {
+// z64.h pulls in C++ headers when compiled as C++, so it can't go inside extern "C" (GCC rejects that)
 #include "z64.h"
+
+extern "C" {
 #include "macros.h"
 #include "functions.h"
 #include "variables.h"
